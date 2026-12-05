@@ -25,7 +25,22 @@ final class DirectorScreen extends GuiScreen {
     private List<String> scenes = Collections.emptyList(), dialogues = Collections.emptyList();
     private int skinIndex, actorIndex, sequenceIndex, particleIndex;
     private int left, top;
-    private boolean timeline, dialogue, requested, confirmRemove;
+    private static final int ACTORS = 1, TIMELINES = 2, POWERS = 4, HAUNTING = 5, RECORDING = 6;
+    private static final String[] MODES = {"autonomous", "manual", "idle", "follow", "hostile", "passive", "floating", "scripted"};
+    private static final String[] LEGACY = {"burn", "curse", "heads", "bury", "cave", "pyramid", "temple", "graveyard"};
+    private static final String[][] POWER_BUTTONS = {
+        {"autonomous", "manual", "idle", "follow", "hostile", "passive", "floating", "scripted",
+            "lookOn", "lookOff", "nameOn", "nameOff"},
+        {"lightning", "lightningLoop", "lightningOff", "bossOn", "explode", "explodeLoop", "explodeOff",
+            "bossOff", "invulnerable", "vulnerable", "removeOne", "clearFx"},
+        {"gravityOn", "gravityOff", "rotate", "equip", "sneakOn", "sneakOff", "runOn", "runOff",
+            "useOn", "useOff", "swing", "position"}
+    };
+    private int page = ACTORS, powerPage, takeIndex, playerIndex, legacyIndex;
+    private boolean dialogue, requested, confirmRemove;
+    private List<String> players = Collections.emptyList(), takes = Collections.emptyList();
+    private String recording = "", hauntState = "";
+    private final String[] fields = new String[7];
     private GuiTextField input;
     private Actor preview;
     private String status = "";
@@ -42,49 +57,115 @@ final class DirectorScreen extends GuiScreen {
     }
 
     private void build() {
-        String previous = input == null ? "" : input.getText();
+        String previous = fields[page] == null ? "" : fields[page];
         buttonList.clear();
-        button(1, 8, 24, 76, "cast");
-        button(2, 88, 24, 76, "timeline");
-        button(3, 224, 24, 86, "refresh");
-        if (timeline) {
-            button(40, 8, 53, 86, dialogue ? "dialogues" : "scenes");
-            button(41, 98, 53, 22, "<");
-            button(42, 288, 53, 22, ">");
-            button(43, 8, 83, 56, "play");
-            button(44, 69, 83, 56, "pause");
-            button(45, 130, 83, 56, "resume");
-            button(46, 191, 83, 56, "repeat");
-            button(47, 252, 83, 58, "stop");
-            button(48, 8, 178, 94, "saveEvent");
-            button(49, 106, 178, 94, "runCommand");
-            textField(8, 151, 302, previous);
-        } else {
-            button(10, 8, 53, 22, "<");
-            button(11, 199, 53, 22, ">");
-            button(12, 225, 53, 85, "spawn");
-            button(13, 8, 77, 22, "<");
-            button(14, 199, 77, 22, ">");
-            button(15, 225, 77, 85, confirmRemove ? "confirm" : "removeAll");
-            button(20, 8, 103, 50, "float");
-            button(21, 61, 103, 50, "land");
-            button(22, 114, 103, 50, "freeze");
-            button(23, 167, 103, 54, "unfreeze");
-            button(24, 8, 126, 50, "appear");
-            button(25, 61, 126, 50, "vanish");
-            button(26, 114, 126, 50, "attack");
-            button(27, 167, 126, 54, "stop");
-            button(28, 8, 149, 50, "move");
-            button(29, 61, 149, 50, "teleport");
-            button(30, 114, 149, 50, "particle");
-            button(31, 167, 149, 54, "apply");
-            button(32, 225, 178, 85, "say");
-            textField(8, 179, 213, previous);
+        tab(ACTORS, 8, 58, "cast");
+        tab(POWERS, 69, 54, "powers");
+        tab(HAUNTING, 126, 62, "haunting");
+        tab(RECORDING, 191, 55, "recording");
+        tab(TIMELINES, 249, 61, "timeline");
+        button(3, 244, 3, 66, "refresh");
+        switch (page) {
+            case TIMELINES: buildTimelines(previous); break;
+            case POWERS: buildPowers(previous); break;
+            case HAUNTING: buildHaunting(previous); break;
+            case RECORDING: buildRecording(previous); break;
+            default: buildActors(previous); break;
         }
     }
 
-    private void button(int id, int x, int y, int w, String key) {
-        buttonList.add(new GuiButton(id, left + x, top + y, w, 20, key.length() == 1 ? key : label(key)));
+    private void tab(int id, int x, int w, String key) {
+        GuiButton tab = button(id, x, 25, w, key);
+        tab.enabled = id != page;
+    }
+
+    private void buildTimelines(String previous) {
+        button(40, 8, 53, 86, dialogue ? "dialogues" : "scenes");
+        button(41, 98, 53, 22, "<");
+        button(42, 288, 53, 22, ">");
+        button(43, 8, 83, 56, "play");
+        button(44, 69, 83, 56, "pause");
+        button(45, 130, 83, 56, "resume");
+        button(46, 191, 83, 56, "repeat");
+        button(47, 252, 83, 58, "stop");
+        button(48, 8, 178, 94, "saveEvent");
+        button(49, 106, 178, 94, "runCommand");
+        textField(8, 151, 302, previous);
+    }
+
+    private void buildActors(String previous) {
+        button(10, 8, 53, 22, "<");
+        button(11, 199, 53, 22, ">");
+        button(12, 225, 53, 85, "spawn");
+        button(13, 8, 77, 22, "<");
+        button(14, 199, 77, 22, ">");
+        button(15, 225, 77, 85, confirmRemove ? "confirm" : "removeAll");
+        button(20, 8, 103, 50, "float");
+        button(21, 61, 103, 50, "land");
+        button(22, 114, 103, 50, "freeze");
+        button(23, 167, 103, 54, "unfreeze");
+        button(24, 8, 126, 50, "appear");
+        button(25, 61, 126, 50, "vanish");
+        button(26, 114, 126, 50, "attack");
+        button(27, 167, 126, 54, "stop");
+        button(28, 8, 149, 50, "move");
+        button(29, 61, 149, 50, "teleport");
+        button(30, 114, 149, 50, "particle");
+        button(31, 167, 149, 54, "apply");
+        button(32, 225, 178, 85, "say");
+        textField(8, 179, 213, previous);
+    }
+
+    private void buildPowers(String previous) {
+        arrows(13, 14, 50);
+        arrows(50, 51, 72);
+        button(52, 8, 94, 98, "behavior").enabled = powerPage != 0;
+        button(53, 110, 94, 98, "effects").enabled = powerPage != 1;
+        button(54, 212, 94, 98, "pose").enabled = powerPage != 2;
+        String[] powers = POWER_BUTTONS[powerPage];
+        for (int i = 0; i < powers.length; i++) {
+            button(100 + powerPage * 20 + i, 8 + (i % 4) * 76, 116 + (i / 4) * 22, 74, powers[i]);
+        }
+        textField(8, 184, 302, previous);
+        input.setVisible(powerPage != 0);
+    }
+
+    private void buildHaunting(String previous) {
+        arrows(50, 51, 52);
+        button(60, 8, 90, 72, "hauntOn");
+        button(61, 84, 90, 72, "hauntTimed");
+        button(62, 160, 90, 72, "hauntOff");
+        button(63, 236, 90, 74, "hauntStatus");
+        button(64, 8, 115, 72, "redstone");
+        button(65, 84, 115, 72, "leafless");
+        button(66, 160, 115, 72, "jumpscare");
+        button(67, 236, 115, 74, "spawnFront");
+        button(68, 8, 140, 22, "<");
+        button(69, 199, 140, 22, ">");
+        button(70, 236, 140, 74, "runEvent");
+        textField(8, 179, 302, previous);
+    }
+
+    private void buildRecording(String previous) {
+        arrows(13, 14, 52);
+        arrows(71, 72, 76);
+        button(73, 8, 121, 100, "recordStart");
+        button(74, 112, 121, 96, "recordSave");
+        button(75, 212, 121, 98, "recordDiscard");
+        button(76, 8, 146, 100, "play");
+        button(77, 112, 146, 96, "stop");
+        textField(8, 179, 302, previous);
+    }
+
+    private void arrows(int previous, int next, int y) {
+        button(previous, 8, y, 22, "<");
+        button(next, 288, y, 22, ">");
+    }
+
+    private GuiButton button(int id, int x, int y, int w, String key) {
+        GuiButton button = new GuiButton(id, left + x, top + y, w, 20, key.length() == 1 ? key : label(key));
+        buttonList.add(button);
+        return button;
     }
 
     private void textField(int x, int y, int w, String previous) {
@@ -101,10 +182,19 @@ final class DirectorScreen extends GuiScreen {
             String oldSkin = selection(skins, skinIndex);
             String oldActor = selection(actors, actorIndex);
             String oldSequence = sequence();
+            String oldTake = selectedTake();
+            String saved = recording;
+            String oldPlayer = playerTarget();
             skins = entries(tree, "skins");
             actors = entries(tree, "actors");
             scenes = names(tree, "scenes");
             dialogues = names(tree, "dialogues");
+            takes = names(tree, "recordings");
+            players = names(tree, "players");
+            playerIndex = Math.max(0, players.indexOf(oldPlayer));
+            recording = tree.get("recording").getAsString();
+            takeIndex = Math.max(0, takes.indexOf(!saved.isEmpty() && recording.isEmpty() && takes.contains(saved) ? saved : oldTake));
+            hauntState = tree.get("haunting").getAsString();
             skinIndex = indexOf(skins, oldSkin);
             actorIndex = indexOf(actors, oldActor);
             sequenceIndex = Math.max(0, sequences().indexOf(oldSequence));
@@ -138,6 +228,24 @@ final class DirectorScreen extends GuiScreen {
     private List<String> sequences() { return dialogue ? dialogues : scenes; }
     private String sequence() { return sequences().isEmpty() ? "" : sequences().get(sequenceIndex); }
     private String particle() { return ParticleEffect.NAMES.get(particleIndex); }
+    private String selectedTake() { return takes.isEmpty() ? "" : takes.get(takeIndex); }
+    private String playerTarget() { return players.isEmpty() ? mc.thePlayer.getCommandSenderName() : players.get(playerIndex); }
+
+    private boolean hasActor() {
+        if (!actors.isEmpty()) return true;
+        status = label("selectActor");
+        return false;
+    }
+
+    private void recordAction(String verb, String take) {
+        if (!hasActor()) return;
+        if (take.isEmpty() || !take.matches("[a-zA-Z0-9_-]{1,48}")) {
+            status = label("takeName");
+            return;
+        }
+        send("/hb record " + verb + " " + selection(actors, actorIndex) + " " + take);
+        if (verb.equals("start") && !status.equals(label("long"))) mc.displayGuiScreen(null);
+    }
 
     private void refresh() {
         status = label("loading");
@@ -166,10 +274,15 @@ final class DirectorScreen extends GuiScreen {
 
     @Override protected void actionPerformed(GuiButton button) {
         switch (button.id) {
-            case 1:
-            case 2:
-                timeline = button.id == 2;
+            case ACTORS:
+            case TIMELINES:
+            case POWERS:
+            case HAUNTING:
+            case RECORDING:
+                fields[page] = input.getText();
+                page = button.id;
                 confirmRemove = false;
+                status = "";
                 build();
                 return;
             case 3:
@@ -196,8 +309,11 @@ final class DirectorScreen extends GuiScreen {
                 }
                 build();
                 return;
-            case 20: actorCommand("float", "true"); return;
-            case 21: actorCommand("float", "false"); return;
+            case 20:
+                String offset = input.getText().trim();
+                actorCommand("fly", "on" + (offset.matches("[+-]?(?:[0-9]+(?:[.][0-9]*)?|[.][0-9]+)") ? " " + offset : ""));
+                return;
+            case 21: actorCommand("fly", "off"); return;
             case 22: actorCommand("freeze", "true"); return;
             case 23: actorCommand("freeze", "false"); return;
             case 24: actorCommand("appear", ""); return;
@@ -212,6 +328,7 @@ final class DirectorScreen extends GuiScreen {
                 if (!input.getText().trim().isEmpty()) actorCommand("say", input.getText().trim());
                 return;
             case 40:
+                fields[page] = input.getText();
                 dialogue = !dialogue;
                 sequenceIndex = 0;
                 build();
@@ -233,7 +350,87 @@ final class DirectorScreen extends GuiScreen {
                 String command = input.getText().trim();
                 if (!command.isEmpty()) send(command.startsWith("/") ? command : "/" + command);
                 return;
-            default: return;
+            case 50: playerIndex = cycle(playerIndex, -1, players.size()); return;
+            case 51: playerIndex = cycle(playerIndex, 1, players.size()); return;
+            case 52:
+            case 53:
+            case 54:
+                fields[page] = input.getText();
+                powerPage = button.id - 52;
+                build();
+                return;
+            case 60: haunt("on"); return;
+            case 61: haunt("on " + argument("10 25")); return;
+            case 62: haunt("off"); return;
+            case 63: haunt("status"); return;
+            case 64: send("/hb haunting cue redstone " + playerTarget()); return;
+            case 65: send("/hb haunting cue tree " + playerTarget()); return;
+            case 66: send("/hb haunting cue jumpscare " + playerTarget()); return;
+            case 67:
+                String selectedSkin = selection(skins, skinIndex);
+                if (selectedSkin.isEmpty()) status = label("selectSkin");
+                else {
+                    send("/hb spawn " + selectedSkin + " front " + playerTarget());
+                    refresh();
+                }
+                return;
+            case 68: legacyIndex = cycle(legacyIndex, -1, LEGACY.length); return;
+            case 69: legacyIndex = cycle(legacyIndex, 1, LEGACY.length); return;
+            case 70: send("/hb " + LEGACY[legacyIndex] + " " + playerTarget()); return;
+            case 71: takeIndex = cycle(takeIndex, -1, takes.size()); return;
+            case 72: takeIndex = cycle(takeIndex, 1, takes.size()); return;
+            case 73: recordAction("start", input.getText().trim()); return;
+            case 74: send("/hb record save"); refresh(); return;
+            case 75: send("/hb record discard"); refresh(); return;
+            case 76: recordAction("play", selectedTake()); return;
+            case 77:
+                if (hasActor()) send("/hb record stop " + selection(actors, actorIndex));
+                return;
+            default: powerAction(button.id); return;
+        }
+    }
+
+    private void haunt(String operation) {
+        send("/hb haunting " + operation);
+        refresh();
+    }
+
+    private void powerAction(int id) {
+        if (id >= 100 && id < 108) {
+            String mode = MODES[id - 100];
+            actorCommand("mode", mode + (id == 103 || id == 104 ? " " + playerTarget() : ""));
+            return;
+        }
+        switch (id) {
+            case 108: actorCommand("lookat", playerTarget()); break;
+            case 109: actorCommand("lookat", "off"); break;
+            case 110: actorCommand("nameplate", "true"); break;
+            case 111: actorCommand("nameplate", "false"); break;
+            case 120: actorCommand("lightning", ""); break;
+            case 121: actorCommand("lightning", "loop " + argument("40")); break;
+            case 122: actorCommand("lightning", "off"); break;
+            case 123: actorCommand("bossbar", "true"); break;
+            case 124: actorCommand("explode", argument("2 false")); break;
+            case 125: actorCommand("explode", "loop " + argument("60 2 false")); break;
+            case 126: actorCommand("explode", "off"); break;
+            case 127: actorCommand("bossbar", "false"); break;
+            case 128: actorCommand("invulnerable", "true"); break;
+            case 129: actorCommand("invulnerable", "false"); break;
+            case 130: if (hasActor()) { actorCommand("remove", ""); refresh(); } break;
+            case 131: actorCommand("particle", "off"); break;
+            case 140: actorCommand("gravity", "true"); break;
+            case 141: actorCommand("gravity", "false"); break;
+            case 142: actorCommand("rotate", argument("0 0")); break;
+            case 143: actorCommand("equip", argument("hand none")); break;
+            case 144: actorCommand("sneak", "true"); break;
+            case 145: actorCommand("sneak", "false"); break;
+            case 146: actorCommand("run", "true"); break;
+            case 147: actorCommand("run", "false"); break;
+            case 148: actorCommand("use", "true"); break;
+            case 149: actorCommand("use", "false"); break;
+            case 150: actorCommand("swing", ""); break;
+            case 151: actorCommand("position", ""); break;
+            default: break;
         }
     }
 
@@ -245,7 +442,11 @@ final class DirectorScreen extends GuiScreen {
     }
 
     @Override public void updateScreen() { input.updateCursorCounter(); }
-    @Override public void onGuiClosed() { Keyboard.enableRepeatEvents(false); }
+    @Override public void onGuiClosed() {
+        if (input != null) fields[page] = input.getText();
+        requested = false;
+        Keyboard.enableRepeatEvents(false);
+    }
     @Override public boolean doesGuiPauseGame() { return false; }
 
     @Override protected void mouseClicked(int x, int y, int button) {
@@ -257,10 +458,10 @@ final class DirectorScreen extends GuiScreen {
         if (code == Keyboard.KEY_ESCAPE) {
             super.keyTyped(character, code);
         } else if (code == Keyboard.KEY_RETURN && input.isFocused()) {
-            if (timeline && !input.getText().trim().isEmpty()) {
+            if (page == TIMELINES && !input.getText().trim().isEmpty()) {
                 send("/hb " + category() + " add " + input.getText().trim());
                 refresh();
-            } else if (!input.getText().trim().isEmpty()) actorCommand("say", input.getText().trim());
+            } else if (page == ACTORS && !input.getText().trim().isEmpty()) actorCommand("say", input.getText().trim());
         } else input.textboxKeyTyped(character, code);
     }
 
@@ -269,14 +470,26 @@ final class DirectorScreen extends GuiScreen {
         drawRect(left, top, left + 318, top + 226, 0xee121824);
         drawRect(left, top, left + 318, top + 2, 0xff9a60fb);
         drawString(fontRendererObj, "HerobrineAI", left + 9, top + 9, WHITE);
-        if (timeline) {
+        if (page == TIMELINES) {
             drawString(fontRendererObj, display(sequence(), 165), left + 124, top + 59, WHITE);
             drawString(fontRendererObj, label(dialogue ? "dialogueHint" : "sceneHint"), left + 8, top + 117, MUTED);
             drawString(fontRendererObj, label(dialogue ? "dialogueExample" : "sceneExample"), left + 8, top + 132, WHITE);
+        } else if (page == POWERS) {
+            row("actor", actorTitle(), 56, 240);
+            row("target", playerTarget(), 78, 240);
+        } else if (page == HAUNTING) {
+            row("target", playerTarget(), 58, 240);
+            drawString(fontRendererObj, label("haunting") + "  " + (hauntState.isEmpty() ? "—"
+                    : hauntState.equals("natural") || hauntState.equals("off") ? label(hauntState) : hauntState), left + 8, top + 76, MUTED);
+            row("legacyEvent", label("legacy_" + LEGACY[legacyIndex]), 146, 163);
+        } else if (page == RECORDING) {
+            row("actor", actorTitle(), 58, 240);
+            row("take", selectedTake(), 82, 240);
+            drawString(fontRendererObj, recording.isEmpty() ? label("recordHint")
+                    : label("recordActive") + " " + display(recording, 185), left + 8, top + 105, MUTED);
         } else {
             drawString(fontRendererObj, label("skin") + " " + display(selection(skins, skinIndex), 135), left + 34, top + 59, WHITE);
-            String actorTitle = actors.isEmpty() ? "" : actors.get(actorIndex).getValue().getAsString();
-            drawString(fontRendererObj, label("actor") + " " + display(actorTitle, 126), left + 34, top + 83, WHITE);
+            row("actor", actorTitle(), 83, 126);
             if (!skins.isEmpty()) {
                 if (preview == null || preview.worldObj != mc.theWorld) {
                     preview = new Actor(mc.theWorld);
@@ -290,7 +503,18 @@ final class DirectorScreen extends GuiScreen {
         }
         super.drawScreen(mouseX, mouseY, delta);
         input.drawTextBox();
-        drawString(fontRendererObj, display(status, 300, ""), left + 8, top + 207, MUTED);
+        String hint = page == HAUNTING ? label("timingHint") : page == RECORDING ? label("takeName")
+                : page == POWERS && powerPage != 0 ? label(powerPage == 1 ? "effectsHint" : "poseHint") : "";
+        drawString(fontRendererObj, display(status.isEmpty() ? hint : status, 300, ""), left + 8, top + 209, MUTED);
+    }
+
+    private String actorTitle() {
+        return actors.isEmpty() ? "" : actors.get(actorIndex).getValue().getAsString();
+    }
+
+    private void row(String key, String value, int y, int pixels) {
+        String prefix = label(key) + " ";
+        drawString(fontRendererObj, prefix + display(value, pixels - fontRendererObj.getStringWidth(prefix)), left + 34, top + y, WHITE);
     }
 
     private String display(String value, int pixels) { return display(value, pixels, "—"); }

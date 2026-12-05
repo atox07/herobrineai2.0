@@ -32,6 +32,8 @@ public final class DirectorCommand extends CommandBase {
         "gravity|freeze|invulnerable|sneak|run|use <actor> <true|false>",
         "mode <actor> <manual|autonomous|idle|follow|hostile|passive|floating|scripted> [target]",
         "lookat|follow|attack|haunt <actor> <player|actor>",
+        "lookat <actor> off | nameplate|bossbar <actor> <true|false>",
+        "record start|play <actor> <take> | save | discard | stop <actor> | list",
         "attack|haunt <player> (legacy Herobrine)",
         "haunting on [minSeconds maxSeconds] | off | status",
         "haunting cue <redstone|tree|jumpscare> [player]",
@@ -55,7 +57,7 @@ public final class DirectorCommand extends CommandBase {
             "skins", "reload", "remove", "removeall", "float", "fly", "gravity", "freeze", "lookat",
             "follow", "attack", "haunt", "haunting", "stop", "teleport", "move", "say", "tell", "particle",
             "vanish", "appear", "lightning", "explode", "invulnerable", "mode", "rotate", "sneak",
-            "run", "use", "swing", "equip", "position", "allworlds", "cancel", "scene", "dialogue");
+            "run", "use", "swing", "equip", "position", "allworlds", "cancel", "scene", "dialogue", "record", "nameplate", "bossbar");
 
     @Override public String getCommandName() { return "hb"; }
     @Override public List<String> getCommandAliases() { return Collections.singletonList("hb-ai"); }
@@ -66,7 +68,7 @@ public final class DirectorCommand extends CommandBase {
         List<Actor> result = new ArrayList<>();
         if (world == null) return result;
         for (Object entity : world.loadedEntityList) {
-            if (entity instanceof Actor && !((Actor) entity).isDead) result.add((Actor) entity);
+            if (entity instanceof Actor && !((Actor) entity).isDead && ((Actor) entity).performerId() < 0) result.add((Actor) entity);
         }
         return result;
     }
@@ -167,12 +169,18 @@ public final class DirectorCommand extends CommandBase {
                 }
                 return;
             case "cancel":
-                for (Actor actor : actors(world)) actor.stop();
+                for (Actor actor : actors(world)) {
+                    HerobrineAI.RECORDINGS.stop(actor);
+                    actor.stop();
+                }
                 HerobrineAI.TIMELINES.cancel(sender);
                 send(sender, "Stopped movement and active sequences.");
                 return;
             case "haunting":
                 HerobrineAI.HAUNTING.command(sender, args);
+                return;
+            case "record":
+                HerobrineAI.RECORDINGS.command(sender, args);
                 return;
             case "scene":
             case "dialogue":
@@ -214,6 +222,8 @@ public final class DirectorCommand extends CommandBase {
             case "gravity":
             case "freeze":
             case "invulnerable":
+            case "nameplate":
+            case "bossbar":
             case "sneak":
             case "run":
             case "use":
@@ -224,6 +234,10 @@ public final class DirectorCommand extends CommandBase {
             case "attack":
             case "haunt":
                 need(args, 3, action + " <actor> <target>");
+                if (action.equals("lookat") && args[2].equalsIgnoreCase("off")) {
+                    actor.look = "";
+                    break;
+                }
                 EntityLivingBase target = requireTarget(world, args[2]);
                 if (actor == target) throw new CommandException("An actor cannot target itself.");
                 if (action.equals("lookat")) actor.look = args[2];
@@ -244,7 +258,7 @@ public final class DirectorCommand extends CommandBase {
                     if (mode == Actor.Mode.FLOATING) actor.setParticle(ParticleEffect.defaults(), true);
                 }
                 break;
-            case "stop": actor.stop(); break;
+            case "stop": HerobrineAI.RECORDINGS.stop(actor); actor.stop(); break;
             case "swing": actor.swingItem(); break;
             case "vanish": actor.visibility(false); break;
             case "appear": actor.visibility(true); break;
@@ -348,6 +362,8 @@ public final class DirectorCommand extends CommandBase {
             case "gravity": actor.gravity = value; break;
             case "freeze": actor.frozen = value; break;
             case "invulnerable": actor.invulnerable = value; break;
+            case "nameplate": actor.showName(value); break;
+            case "bossbar": actor.showBossBar(value); break;
             case "sneak": actor.sneak(value); break;
             case "run": actor.run(value); break;
             case "use": actor.use(value); break;
@@ -490,10 +506,19 @@ public final class DirectorCommand extends CommandBase {
             actors.addProperty(actorId(actor), actor.title);
         }
         data.add("actors", actors);
-        for (String directory : Arrays.asList("scenes", "dialogues")) {
+        data.addProperty("recording", HerobrineAI.RECORDINGS.active(player));
+        data.addProperty("haunting", HerobrineAI.HAUNTING.status((WorldServer) player.worldObj));
+        JsonArray players = new JsonArray();
+        for (Object candidate : player.worldObj.playerEntities) {
+            if (candidate instanceof EntityPlayerMP && players.size() < 64) {
+                players.add(new com.google.gson.JsonPrimitive(((EntityPlayerMP) candidate).getCommandSenderName()));
+            }
+        }
+        data.add("players", players);
+        for (String directory : Arrays.asList("scenes", "dialogues", Recordings.DIRECTORY)) {
             JsonArray names = new JsonArray();
             count = 0;
-            for (String name : Fileset.names(directory, ".json")) {
+            for (String name : Fileset.names(directory, directory.equals(Recordings.DIRECTORY) ? Recordings.SUFFIX : ".json")) {
                 if (count++ >= 36) break;
                 names.add(new com.google.gson.JsonPrimitive(name));
             }
@@ -516,6 +541,8 @@ public final class DirectorCommand extends CommandBase {
             if (action.equals("spawn")) {
                 options.addAll(Fileset.catalog().keySet());
                 for (String id : Fileset.names("characters", ".json")) if (!options.contains(id)) options.add(id);
+            } else if (action.equals("record")) {
+                options.addAll(Arrays.asList("start", "save", "discard", "play", "stop", "list"));
             } else if (action.equals("haunting")) {
                 options.addAll(Arrays.asList("on", "off", "status", "cue"));
             } else if (action.equals("scene") || action.equals("dialogue")) {
@@ -553,6 +580,9 @@ public final class DirectorCommand extends CommandBase {
                     break;
                 case "scene": options.addAll(Fileset.names("scenes", ".json")); break;
                 case "dialogue": options.addAll(Fileset.names("dialogues", ".json")); break;
+                case "record":
+                    for (Actor actor : actors(sender.getEntityWorld())) options.add(actorId(actor));
+                    break;
                 case "equip": options.addAll(Arrays.asList("hand", "boots", "legs", "chest", "head")); break;
                 case "lightning":
                 case "explode":
@@ -565,6 +595,8 @@ public final class DirectorCommand extends CommandBase {
                 case "gravity":
                 case "freeze":
                 case "invulnerable":
+                case "nameplate":
+                case "bossbar":
                 case "sneak":
                 case "run":
                 case "use":
@@ -572,6 +604,8 @@ public final class DirectorCommand extends CommandBase {
                     break;
                 default: break;
             }
+        } else if (args.length == 4 && action.equals("record") && args[1].equals("play")) {
+            options.addAll(Fileset.names(Recordings.DIRECTORY, Recordings.SUFFIX));
         } else if ((action.equals("spawn") && "front".equals(args[args.length - 2]))
                 || (args.length == 4 && action.equals("haunting") && args[1].equals("cue"))) {
             options.addAll(Arrays.asList(MinecraftServer.getServer().getAllUsernames()));

@@ -14,12 +14,17 @@ import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Queue;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.entity.boss.BossStatus;
+import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.common.MinecraftForge;
 import net.minecraft.util.ResourceLocation;
 import org.lwjgl.input.Keyboard;
 
@@ -30,6 +35,10 @@ public final class ClientProxy extends CommonProxy {
     private final Queue<Packets.Reply> replies = new ArrayDeque<>();
     private KeyBinding director;
     private Object connection;
+    private Object world;
+    private DirectorScreen screen;
+    private final Set<Integer> doubles = new HashSet<>();
+    private String actorBoss;
 
     static final class Skin {
         final ResourceLocation location;
@@ -46,6 +55,7 @@ public final class ClientProxy extends CommonProxy {
         ClientRegistry.registerKeyBinding(director);
         RenderingRegistry.registerEntityRenderingHandler(Actor.class, new ActorRenderer());
         FMLCommonHandler.instance().bus().register(this);
+        MinecraftForge.EVENT_BUS.register(this);
     }
 
     @Override public void receive(Packets.Reply packet) {
@@ -62,8 +72,14 @@ public final class ClientProxy extends CommonProxy {
             connection = game.getNetHandler();
             REQUESTED.clear();
         }
+        if (world != game.theWorld) {
+            world = game.theWorld;
+            screen = null;
+        }
+        updateActors(game);
         if (game.thePlayer != null && game.currentScreen == null && director.isPressed()) {
-            game.displayGuiScreen(new DirectorScreen());
+            if (screen == null) screen = new DirectorScreen();
+            game.displayGuiScreen(screen);
         }
         for (int i = 0; i < 16; i++) {
             Packets.Reply reply;
@@ -76,6 +92,38 @@ public final class ClientProxy extends CommonProxy {
             if (reply.kind == Packets.CATALOG && game.currentScreen instanceof DirectorScreen) {
                 ((DirectorScreen) game.currentScreen).catalog(reply.payload);
             }
+        }
+    }
+
+    @SubscribeEvent
+    public void hideRecordingPlayer(RenderPlayerEvent.Pre event) {
+        if (doubles.contains(event.entityPlayer.getEntityId())) event.setCanceled(true);
+    }
+
+    private void updateActors(Minecraft game) {
+        doubles.clear();
+        Actor nearest = null;
+        double distance = 64 * 64;
+        if (game.theWorld != null && game.thePlayer != null) {
+            for (Object entity : game.theWorld.loadedEntityList) {
+                if (!(entity instanceof Actor)) continue;
+                Actor actor = (Actor) entity;
+                if (actor.hidden() || actor.isDead) continue;
+                if (actor.performerId() >= 0) doubles.add(actor.performerId());
+                if (actor.showsBossBar() && actor.getDistanceSqToEntity(game.thePlayer) < distance) {
+                    nearest = actor;
+                    distance = actor.getDistanceSqToEntity(game.thePlayer);
+                }
+            }
+        }
+        boolean ourBar = actorBoss != null && actorBoss.equals(BossStatus.bossName);
+        if (nearest != null && (ourBar || BossStatus.statusBarTime <= 0)) {
+            BossStatus.setBossStatus(nearest, false);
+            BossStatus.statusBarTime = 8;
+            actorBoss = BossStatus.bossName;
+        } else if (nearest == null && ourBar) {
+            BossStatus.statusBarTime = 0;
+            actorBoss = null;
         }
     }
 

@@ -8,18 +8,21 @@ import java.util.UUID;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityCreature;
 import net.minecraft.entity.effect.EntityLightningBolt;
+import net.minecraft.entity.boss.IBossDisplayData;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ChatComponentText;
 import net.minecraft.util.DamageSource;
+import net.minecraft.util.IChatComponent;
 import net.minecraft.util.EnumChatFormatting;
 import net.minecraft.world.World;
 import net.minecraft.world.WorldServer;
 
-public final class Actor extends EntityCreature {
+public final class Actor extends EntityCreature implements IBossDisplayData {
     public enum Mode { MANUAL, AUTONOMOUS, IDLE, FOLLOW, HOSTILE, PASSIVE, FLOATING, SCRIPTED }
 
     private static final int SKIN_HASH = 20;
@@ -27,12 +30,14 @@ public final class Actor extends EntityCreature {
     private static final int EFFECTS = 22;
     private static final int VISUAL_FLAGS = 23;
     private static final int TITLE = 24;
+    private static final int PERFORMER = 25;
     private static final int HIDDEN = 1;
     private static final int SNEAK = 2;
     private static final int USE = 4;
     private static final int SHOW_NAME = 8;
     private static final int AIRBORNE = 16;
     private static final int FROZEN = 32;
+    private static final int BOSS_BAR = 64;
 
     public String profileId = "steve";
     public String alias = "";
@@ -41,6 +46,7 @@ public final class Actor extends EntityCreature {
     public Mode mode = Mode.MANUAL;
     public boolean floating, frozen, invulnerable, gravity = true;
     boolean ephemeral;
+    boolean replaying;
     private boolean running;
     public String target = "", look = "";
     private UUID uniqueTarget;
@@ -70,6 +76,7 @@ public final class Actor extends EntityCreature {
         dataWatcher.addObject(EFFECTS, "");
         dataWatcher.addObject(VISUAL_FLAGS, (byte) (SHOW_NAME | AIRBORNE));
         dataWatcher.addObject(TITLE, "Steve");
+        dataWatcher.addObject(PERFORMER, -1);
     }
 
     @Override protected boolean isAIEnabled() { return true; }
@@ -88,6 +95,7 @@ public final class Actor extends EntityCreature {
 
     public String skinHash() { return dataWatcher.getWatchableObjectString(SKIN_HASH); }
     public String displayTitle() { return dataWatcher.getWatchableObjectString(TITLE); }
+    @Override public IChatComponent func_145748_c_() { return new ChatComponentText(displayTitle()); }
     public float actorScale() { return dataWatcher.getWatchableObjectFloat(SCALE); }
     public boolean hidden() { return flag(HIDDEN); }
     public boolean usingItem() { return flag(USE); }
@@ -96,6 +104,29 @@ public final class Actor extends EntityCreature {
     }
 
     public boolean showsName() { return flag(SHOW_NAME); }
+    public boolean showsBossBar() { return flag(BOSS_BAR); }
+    public int performerId() { return dataWatcher.getWatchableObjectInt(PERFORMER); }
+    void showName(boolean visible) { flag(SHOW_NAME, visible); }
+    void showBossBar(boolean visible) { flag(BOSS_BAR, visible); }
+
+    Actor recordingDouble(int performer) {
+        Actor copy = new Actor(worldObj);
+        copy.title = title;
+        copy.nameColor = nameColor;
+        copy.refreshTitle();
+        copy.updateSkin(skinId);
+        copy.scale(actorScale());
+        copy.showName(showsName());
+        copy.particles.addAll(particles);
+        copy.syncParticles();
+        copy.ephemeral = true;
+        copy.invulnerable = true;
+        copy.floating = true;
+        copy.frozen = true;
+        copy.syncMotion();
+        copy.dataWatcher.updateObject(PERFORMER, performer);
+        return copy;
+    }
 
     private boolean flag(int flag) { return (dataWatcher.getWatchableObjectByte(VISUAL_FLAGS) & flag) != 0; }
 
@@ -154,7 +185,7 @@ public final class Actor extends EntityCreature {
 
     void syncMotion() {
         flag(AIRBORNE, airborne());
-        flag(FROZEN, frozen);
+        flag(FROZEN, frozen || replaying);
     }
 
     static double clamp(double value, double min, double max) {
@@ -280,7 +311,7 @@ public final class Actor extends EntityCreature {
     }
 
     @Override public void moveEntityWithHeading(float strafe, float forward) {
-        boolean held = worldObj.isRemote ? flag(FROZEN) : frozen;
+        boolean held = worldObj.isRemote ? flag(FROZEN) : frozen || replaying;
         if (!held && !airborne()) {
             super.moveEntityWithHeading(strafe, forward);
             return;
@@ -339,11 +370,19 @@ public final class Actor extends EntityCreature {
             if (ticksExisted % 20 == 0 && particles.removeIf(
                     effect -> effect.expires > 0 && worldObj.getTotalWorldTime() >= effect.expires)) syncParticles();
             flightX = flightY = flightZ = 0;
-            direct();
+            if (!replaying) direct();
             syncMotion();
         }
+        double startX = posX, startZ = posZ;
         super.onLivingUpdate();
         if (!worldObj.isRemote) tickEffects();
+        else if (airborne() || flag(FROZEN)) {
+            double dx = posX - startX, dz = posZ - startZ;
+            float stride = (float) Math.min(1, Math.sqrt(dx * dx + dz * dz) * 4);
+            prevLimbSwingAmount = limbSwingAmount;
+            limbSwingAmount += (stride - limbSwingAmount) * 0.4F;
+            limbSwing += limbSwingAmount;
+        }
     }
 
     private void direct() {
@@ -420,8 +459,20 @@ public final class Actor extends EntityCreature {
     }
 
     private void face(EntityLivingBase entity) {
+        double dx = entity.posX - posX, dz = entity.posZ - posZ;
+        double dy = entity.posY + entity.getEyeHeight() - posY - getEyeHeight();
+        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90;
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, Math.sqrt(dx * dx + dz * dz)));
+        if (airborne() || frozen) {
+            rotationYaw = rotationYawHead = renderYawOffset = turnToward(rotationYawHead, yaw, 40);
+            rotationPitch = turnToward(rotationPitch, pitch, 35);
+        }
         getLookHelper().setLookPositionWithEntity(entity, 40, 35);
-        if (airborne() || frozen) rotationYaw = rotationYawHead;
+    }
+
+    private static float turnToward(float current, float target, float maximum) {
+        float delta = net.minecraft.util.MathHelper.wrapAngleTo180_float(target - current);
+        return current + Math.max(-maximum, Math.min(maximum, delta));
     }
 
     private boolean travel(double x, double y, double z, double distance) {

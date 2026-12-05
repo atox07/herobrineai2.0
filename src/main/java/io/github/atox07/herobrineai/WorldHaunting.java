@@ -97,6 +97,12 @@ public final class WorldHaunting {
         return state;
     }
 
+    String status(WorldServer world) {
+        Settings settings = state(world).settings;
+        if (!settings.enabled) return "off";
+        return settings.natural ? "natural" : settings.minSeconds + "–" + settings.maxSeconds + " s";
+    }
+
     void command(ICommandSender sender, String[] args) {
         if (!(sender.getEntityWorld() instanceof WorldServer)) throw new CommandException("Haunting requires a server world.");
         State state = state((WorldServer) sender.getEntityWorld());

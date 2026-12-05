@@ -34,7 +34,7 @@ public final class Fileset {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Logger LOG = LogManager.getLogger("HerobrineAI");
     private static final String[] DEFAULTS = {"herobrine", "entity303", "null", "steve"};
-    private static final String[] DIRECTORIES = {"skins", "characters", "dialogues", "scenes"};
+    private static final String[] DIRECTORIES = {"skins", "characters", "dialogues", "scenes", "recordings"};
     private static Path root;
     private static Config config = new Config();
     private static final Map<String, String> skins = new TreeMap<>();
@@ -228,7 +228,7 @@ public final class Fileset {
 
     static boolean validId(String id) { return id != null && id.matches("[a-zA-Z0-9_-]{1,48}"); }
 
-    private static Path file(String directory, String id, String suffix) {
+    static Path file(String directory, String id, String suffix) {
         if (!validId(id)) throw new IllegalArgumentException("Invalid ID: " + id);
         return root.resolve(directory).resolve(id + suffix);
     }

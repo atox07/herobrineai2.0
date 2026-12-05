@@ -10,6 +10,21 @@ Mod di regia per **Minecraft Forge 1.7.10**, build **10.13.4.1614**, con **Java 
 
 Build locale con JDK 8: `./gradlew --no-daemon setupCIWorkspace build`. Il JAR reoffuscato si trova in `build/libs/`.
 
+## Menu F7
+
+| Scheda | Controlli |
+| --- | --- |
+| **Personaggi** | Skin, anteprima, spawn, volo, apparizione, sparizione, movimento, particelle e chat. |
+| **Poteri** | Autonoma e altre modalità, bersaglio, sguardo continuo, nome sopra la testa, barra boss, fulmini ed esplosioni singoli o in loop, invincibilità, equipaggiamento e pose. |
+| **Infestaz.** | Infestazione naturale o a tempo, stato, torce di redstone, alberi spogli, jumpscare e altri eventi. Puoi scegliere il giocatore bersaglio. |
+| **Registra** | Registra una ripresa, salvala o scartala, e riproducila con l'NPC selezionato. |
+| **Sequenze** | Scene e dialoghi a tempo. |
+
+Per registrare, genera o seleziona un NPC, apri **Registra**, scrivi un nome e premi **Inizia ripresa**. Il tuo avatar appare come l'NPC mentre continui a controllare il tuo personaggio. In terza persona puoi vedere il travestimento con **F5**. Premi di nuovo **F7** per salvare, poi seleziona la ripresa e premi **Avvia**. Puoi riutilizzare la ripresa con un altro NPC.
+
+La ripresa conserva fino a cinque minuti di posizione, direzione, salti, corsa, accovacciamento, colpi del braccio, posa d'uso e oggetto in mano. La riproduzione ricrea queste pose e animazioni. I colpi registrati sono visivi e non ripetono danni, modifiche del terreno o comandi. I file sono in `mods/HerobrineAI/recordings/`. Usa la dimensione originale e tieni caricati i chunk del percorso.
+
+
 ## Prima scena
 
 Incolla questi comandi in gioco:

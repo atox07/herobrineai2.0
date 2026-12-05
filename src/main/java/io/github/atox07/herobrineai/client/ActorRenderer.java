@@ -1,6 +1,7 @@
 package io.github.atox07.herobrineai.client;
 
 import io.github.atox07.herobrineai.Actor;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.entity.RenderBiped;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityLiving;
@@ -14,7 +15,11 @@ final class ActorRenderer extends RenderBiped {
     }
 
     @Override public void doRender(EntityLiving entity, double x, double y, double z, float yaw, float partialTick) {
-        if (!((Actor) entity).hidden()) super.doRender(entity, x, y, z, yaw, partialTick);
+        Actor actor = (Actor) entity;
+        Minecraft game = Minecraft.getMinecraft();
+        if (actor.hidden() || (game.thePlayer != null && actor.performerId() == game.thePlayer.getEntityId()
+                && game.gameSettings.thirdPersonView == 0)) return;
+        super.doRender(entity, x, y, z, yaw, partialTick);
     }
 
     @Override protected ResourceLocation getEntityTexture(Entity entity) {
