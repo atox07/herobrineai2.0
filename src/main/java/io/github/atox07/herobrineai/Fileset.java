@@ -13,6 +13,7 @@ import java.io.Reader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
+import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.security.MessageDigest;
@@ -33,6 +34,7 @@ public final class Fileset {
     private static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
     private static final Logger LOG = LogManager.getLogger("HerobrineAI");
     private static final String[] DEFAULTS = {"herobrine", "entity303", "null", "steve"};
+    private static final String[] DIRECTORIES = {"skins", "characters", "dialogues", "scenes"};
     private static Path root;
     private static Config config = new Config();
     private static final Map<String, String> skins = new TreeMap<>();
@@ -51,6 +53,9 @@ public final class Fileset {
         public boolean hauntWolves = true;
         public boolean hauntBats = true;
         public boolean hauntLightning = false;
+        public boolean hauntRedstone = true;
+        public boolean hauntLeaflessTrees = true;
+        public boolean hauntJumpscares = true;
         public int hauntTorchRadius = 5;
     }
 
@@ -76,12 +81,13 @@ public final class Fileset {
         }
     }
 
-    static void init(Path path) {
-        root = path;
+    static void init(Path gameDirectory) {
+        root = gameDirectory.resolve("mods").resolve("HerobrineAI");
         try {
-            for (String directory : new String[] {"skins", "characters", "dialogues", "scenes"}) {
+            for (String directory : DIRECTORIES) {
                 Files.createDirectories(root.resolve(directory));
             }
+            importLegacy(gameDirectory.resolve("HerobrineAI"));
             for (String skin : DEFAULTS) {
                 Path target = root.resolve("skins").resolve(skin + ".png");
                 if (!Files.exists(target)) {
@@ -95,6 +101,31 @@ public final class Fileset {
             LOG.error("Cannot initialize " + root, error);
         }
         reload();
+        LOG.info("HerobrineAI files: {}", root.toAbsolutePath());
+    }
+
+    private static void importLegacy(Path legacy) {
+        Path imported = root.resolve(".legacy-imported");
+        if (Files.exists(imported) || !Files.isDirectory(legacy, LinkOption.NOFOLLOW_LINKS)) return;
+        try {
+            importFile(legacy.resolve("config.json"), root.resolve("config.json"));
+            for (String directory : DIRECTORIES) {
+                Path source = legacy.resolve(directory);
+                if (!Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) continue;
+                try (DirectoryStream<Path> files = Files.newDirectoryStream(source)) {
+                    for (Path file : files) importFile(file, root.resolve(directory).resolve(file.getFileName()));
+                }
+            }
+            Files.createFile(imported);
+        } catch (IOException error) {
+            LOG.warn("Could not import all HerobrineAI files from " + legacy, error);
+        }
+    }
+
+    private static void importFile(Path source, Path target) throws IOException {
+        if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS) && !Files.exists(target)) {
+            Files.copy(source, target);
+        }
     }
 
     static void reload() {

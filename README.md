@@ -31,9 +31,9 @@ Per un volo verso l'alto, abilita `float`, rimuovi il blocco con `freeze false` 
 
 ## Skin e profili
 
-Il primo avvio crea `HerobrineAI/` nella directory di gioco, con `skins/`, `characters/`, `dialogues/`, `scenes/` e `config.json`. Su un server dedicato si usa la cartella di gioco del server. I client ricevono le texture dal server e le conservano in cache per hash.
+Dal primo avvio di Minecraft con la v0.3.0, la mod crea `mods/HerobrineAI/` nell'istanza attiva, con `skins/`, `characters/`, `dialogues/`, `scenes/` e `config.json`. Su un server dedicato si usa il percorso `mods/HerobrineAI/` del server. Se esiste la cartella precedente `HerobrineAI/` accanto a `mods/`, all'avvio i file mancanti vengono copiati una volta nel nuovo percorso, senza sovrascrivere file già presenti. I client ricevono le texture dal server e le conservano in cache per hash.
 
-Metti `mia_skin.png` in `skins/` e lancia `/hb spawn mia_skin`. Per aggiornare una skin già in uso, esegui `/hb reload` o usa **Ricarica** nel pannello. Sono supportate PNG 64×32 e 64×64 a braccia classiche da 4 pixel, con i livelli trasparenti delle skin moderne. Gli ID dei file ammettono lettere ASCII, cifre, trattini e trattini bassi. Le skin incluse sono disegni originali del progetto.
+Metti `mia_skin.png` in `mods/HerobrineAI/skins/` e lancia `/hb spawn mia_skin`. Per aggiornare una skin già in uso, esegui `/hb reload` o usa **Ricarica** nel pannello. Sono supportate PNG 64×32 e 64×64 a braccia classiche da 4 pixel, con i livelli trasparenti delle skin moderne. Gli ID dei file ammettono lettere ASCII, cifre, trattini e trattini bassi. Le skin incluse sono disegni originali del progetto.
 
 Un file `characters/guardiano.json` può personalizzare il personaggio. Le modifiche ai profili si applicano ai nuovi NPC. Gli NPC già generati salvano le proprie impostazioni nel mondo.
 
@@ -73,7 +73,11 @@ Nel ritmo naturale l'attesa normale va da un quarto di giornata al 90% di una gi
 
 Ogni incontro seleziona un giocatore nella dimensione e può far apparire Herobrine, mandare suoni di Ghast, Wither o porte, spezzare una torcia vicina, oppure generare un lupo ostile o un pipistrello. Con un intervallo in secondi, il tiro può anche finire senza un evento. Gli incontri visivi possono combinare apparizioni, suoni e animali. Herobrine svanisce col fumo e l'apparizione automatica è temporanea. Gli animali già generati restano nel mondo.
 
-In `HerobrineAI/config.json`, controlla i singoli effetti con `hauntTorches`, `hauntWolves`, `hauntBats`, `hauntLightning` (fulmini reali a distanza, disattivati inizialmente) e `hauntTorchRadius` (5 blocchi di default). Puoi aggiungere le chiavi ai file delle versioni precedenti e applicarle con `/hb reload`. La rottura delle torce rispetta la protezione spawn e gli eventi Forge di rottura. Lupi e pipistrelli rispettano `doMobSpawning` e i lupi sono esclusi in Pacifica.
+Da v0.3.0 si aggiungono tre eventi. **Redstone** fa comparire fino a tre torce di redstone sul terreno vicino. **Albero spoglio** toglie la chioma naturale di un albero vanilla nella zona, lasciando tronco e foglie piazzate a mano. **Jumpscare** fa apparire Herobrine per poco più di un secondo a circa due o tre blocchi davanti al bersaglio, con un urlo vicino e fumo alla sparizione. L'apparizione richiede una linea di vista libera e spazio per l'NPC.
+
+Per provare subito un effetto, usa `/hb haunting cue redstone`, `/hb haunting cue tree` vicino a un albero oppure `/hb haunting cue jumpscare`. Puoi aggiungere il nome di un altro giocatore nella stessa dimensione. Gli eventi manuali funzionano anche se il sorteggio automatico è spento.
+
+In `mods/HerobrineAI/config.json`, controlla i singoli effetti con `hauntTorches`, `hauntWolves`, `hauntBats`, `hauntLightning` (fulmini reali a distanza, disattivati inizialmente) e `hauntTorchRadius` (5 blocchi di default). Le nuove opzioni `hauntRedstone`, `hauntLeaflessTrees` e `hauntJumpscares` controllano i rispettivi sorteggi automatici. Puoi aggiungere le chiavi ai file delle versioni precedenti e applicarle con `/hb reload`. Gli interventi sul terreno rispettano la protezione spawn e gli eventi Forge di piazzamento o rottura. Lupi e pipistrelli rispettano `doMobSpawning` e i lupi sono esclusi in Pacifica.
 
 ## Scene e dialoghi
 

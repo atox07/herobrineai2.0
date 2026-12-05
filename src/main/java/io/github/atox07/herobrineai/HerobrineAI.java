@@ -12,7 +12,7 @@ import cpw.mods.fml.common.registry.EntityRegistry;
 import cpw.mods.fml.relauncher.Side;
 import net.minecraftforge.common.MinecraftForge;
 
-@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.2.1",
+@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.3.0",
      acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:Forge@[10.13.4.1614,)")
 public final class HerobrineAI {
     public static final String ID = "herobrineai";
@@ -26,7 +26,7 @@ public final class HerobrineAI {
 
     @Mod.EventHandler
     public void init(FMLPreInitializationEvent event) {
-        Fileset.init(event.getModConfigurationDirectory().getParentFile().toPath().resolve("HerobrineAI"));
+        Fileset.init(event.getModConfigurationDirectory().toPath().toAbsolutePath().getParent());
         EntityRegistry.registerModEntity(Actor.class, "Actor", 1, this, 80, 2, true);
         NETWORK.registerMessage(Packets.SkinRequestHandler.class, Packets.SkinRequest.class, 0, Side.SERVER);
         NETWORK.registerMessage(Packets.ReplyHandler.class, Packets.Reply.class, 1, Side.CLIENT);

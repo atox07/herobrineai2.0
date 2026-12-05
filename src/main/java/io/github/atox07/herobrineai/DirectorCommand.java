@@ -35,6 +35,7 @@ public final class DirectorCommand extends CommandBase {
         "lookat|follow|attack|haunt <actor> <player|actor>",
         "attack|haunt <player> (legacy Herobrine)",
         "haunting on [minSeconds maxSeconds] | off | status",
+        "haunting cue <redstone|tree|jumpscare> [player]",
         "burn|curse|heads|bury|cave|pyramid|temple|graveyard <player>",
         "stop|swing|vanish|appear|lightning <actor>",
         "teleport|move <actor> <x> <y> <z> (supports ~)",
@@ -481,7 +482,7 @@ public final class DirectorCommand extends CommandBase {
                 options.addAll(Fileset.catalog().keySet());
                 for (String id : Fileset.names("characters", ".json")) if (!options.contains(id)) options.add(id);
             } else if (action.equals("haunting")) {
-                options.addAll(Arrays.asList("on", "off", "status"));
+                options.addAll(Arrays.asList("on", "off", "status", "cue"));
             } else if (action.equals("scene") || action.equals("dialogue")) {
                 options.addAll(Arrays.asList("list", "add", "clear", "play", "pause", "resume", "repeat", "stop"));
                 if (action.equals("scene")) options.addAll(Arrays.asList("trigger", "disarm"));
@@ -512,6 +513,9 @@ public final class DirectorCommand extends CommandBase {
                 case "mode":
                     for (Actor.Mode mode : Actor.Mode.values()) options.add(mode.name().toLowerCase(Locale.ROOT));
                     break;
+                case "haunting":
+                    if (args[1].equals("cue")) options.addAll(Arrays.asList("redstone", "tree", "jumpscare"));
+                    break;
                 case "scene": options.addAll(Fileset.names("scenes", ".json")); break;
                 case "dialogue": options.addAll(Fileset.names("dialogues", ".json")); break;
                 case "equip": options.addAll(Arrays.asList("hand", "boots", "legs", "chest", "head")); break;
@@ -526,7 +530,8 @@ public final class DirectorCommand extends CommandBase {
                     break;
                 default: break;
             }
-        } else if (action.equals("spawn") && "front".equals(args[args.length - 2])) {
+        } else if ((action.equals("spawn") && "front".equals(args[args.length - 2]))
+                || (args.length == 4 && action.equals("haunting") && args[1].equals("cue"))) {
             options.addAll(Arrays.asList(MinecraftServer.getServer().getAllUsernames()));
         }
         return getListOfStringsMatchingLastWord(args, options.toArray(new String[0]));

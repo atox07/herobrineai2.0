@@ -1,16 +1,13 @@
 package io.github.atox07.herobrineai;
 
-import com.mojang.authlib.GameProfile;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
-import java.util.UUID;
 import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.command.WrongUsageException;
@@ -24,13 +21,11 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.S29PacketSoundEffect;
 import net.minecraft.util.ChunkCoordinates;
 import net.minecraft.util.MathHelper;
+import net.minecraft.util.Vec3;
 import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSavedData;
-import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
-import net.minecraftforge.common.util.FakePlayerFactory;
-import net.minecraftforge.event.world.BlockEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -45,7 +40,7 @@ public final class WorldHaunting {
         "game.player.hurt", "random.door_open", "random.door_close", "ambient.cave.cave"
     };
 
-    private enum Event { APPARITION, SOUNDS, TORCH, WOLF, BATS }
+    private enum Event { APPARITION, SOUNDS, TORCH, WOLF, BATS, REDSTONE, TREE, JUMPSCARE }
 
     public static final class Settings extends WorldSavedData {
         boolean enabled;
@@ -107,6 +102,10 @@ public final class WorldHaunting {
         State state = state((WorldServer) sender.getEntityWorld());
         String action = args.length == 1 ? "status" : args[1].toLowerCase(java.util.Locale.ROOT);
         Settings settings = state.settings;
+        if (action.equals("cue")) {
+            cue((WorldServer) sender.getEntityWorld(), state, sender, args);
+            return;
+        }
         if (action.equals("on") && (args.length == 2 || args.length == 4)) {
             boolean natural = args.length == 2;
             int min = natural ? settings.minSeconds : DirectorCommand.integer(args[2], 5, 7200);
@@ -133,6 +132,33 @@ public final class WorldHaunting {
                 + " in dimension " + sender.getEntityWorld().provider.dimensionId + " (" + interval + ").");
     }
 
+    private static void cue(WorldServer world, State state, ICommandSender sender, String[] args) {
+        if (args.length < 3 || args.length > 4) {
+            throw new WrongUsageException("/hb haunting cue <redstone|tree|jumpscare> [player]");
+        }
+        Object target = args.length == 4 ? world.getPlayerEntityByName(args[3]) : sender;
+        if (!(target instanceof EntityPlayerMP) || target instanceof FakePlayer || !((EntityPlayerMP) target).isEntityAlive()) {
+            throw new CommandException("Choose a living player in this dimension.");
+        }
+        EntityPlayerMP player = (EntityPlayerMP) target;
+        boolean performed;
+        switch (args[2].toLowerCase(java.util.Locale.ROOT)) {
+            case "redstone": performed = HauntingTerrain.placeRedstone(world, player); break;
+            case "tree": performed = HauntingTerrain.bareTree(world, player); break;
+            case "jumpscare":
+                if (state.encounter != null) {
+                    throw new CommandException("Wait for the current encounter to finish.");
+                }
+                Encounter encounter = new Encounter(player, Event.JUMPSCARE, world.getTotalWorldTime());
+                performed = encounter.tick(world, world.getTotalWorldTime());
+                if (performed) state.encounter = encounter;
+                break;
+            default: throw new WrongUsageException("/hb haunting cue <redstone|tree|jumpscare> [player]");
+        }
+        if (!performed) throw new CommandException("No suitable location nearby for " + args[2] + ".");
+        DirectorCommand.send(sender, "Haunting cue " + args[2] + " — " + player.getCommandSenderName());
+    }
+
     @SubscribeEvent public void onUnload(WorldEvent.Unload event) {
         if (event.world.isRemote) return;
         State previous = worlds.remove(event.world);
@@ -148,9 +174,9 @@ public final class WorldHaunting {
         if (event.phase != TickEvent.Phase.END || !(event.world instanceof WorldServer)) return;
         WorldServer world = (WorldServer) event.world;
         State state = state(world);
-        if (!state.settings.enabled) return;
         long now = world.getTotalWorldTime();
         if (state.encounter != null && !state.encounter.tick(world, now)) state.encounter = null;
+        if (!state.settings.enabled) return;
         if (state.settings.nextTick < 0) schedule(world, state.settings, now, false);
         if (now < state.settings.nextTick || now < state.retryTick || state.encounter != null) return;
         EntityPlayerMP target = target(world);
@@ -168,6 +194,9 @@ public final class WorldHaunting {
         if (config.hauntTorches) events.add(Event.TORCH);
         if (config.hauntWolves && allowsAnimals(world) && world.difficultySetting != EnumDifficulty.PEACEFUL) events.add(Event.WOLF);
         if (config.hauntBats && allowsAnimals(world)) events.add(Event.BATS);
+        if (config.hauntRedstone) events.add(Event.REDSTONE);
+        if (config.hauntLeaflessTrees) events.add(Event.TREE);
+        if (config.hauntJumpscares) events.add(Event.JUMPSCARE);
         state.encounter = new Encounter(target, events.get(world.rand.nextInt(events.size())), now);
     }
 
@@ -215,7 +244,8 @@ public final class WorldHaunting {
                 dismiss();
                 return false;
             }
-            if (apparition != null && (apparition.isDead || apparition.getDistanceSqToEntity(player) < 25)) dismiss();
+            if (apparition != null && (apparition.isDead
+                    || (event != Event.JUMPSCARE && apparition.getDistanceSqToEntity(player) < 25))) dismiss();
             if (now < nextBeat) return true;
             switch (event) {
                 case APPARITION:
@@ -228,7 +258,7 @@ public final class WorldHaunting {
                     break;
                 case SOUNDS: sound(world, player); break;
                 case TORCH:
-                    if (Fileset.config().hauntTorches && breakTorch(world, player)) sound(world, player);
+                    if (Fileset.config().hauntTorches && HauntingTerrain.breakTorch(world, player)) sound(world, player);
                     return false;
                 case WOLF:
                     if (Fileset.config().hauntWolves && wolf(world, player)) sound(world, player);
@@ -236,6 +266,23 @@ public final class WorldHaunting {
                 case BATS:
                     if (Fileset.config().hauntBats && bat(world, player)) sound(world, player);
                     return false;
+                case REDSTONE:
+                    HauntingTerrain.placeRedstone(world, player);
+                    return false;
+                case TREE:
+                    HauntingTerrain.bareTree(world, player);
+                    return false;
+                case JUMPSCARE:
+                    if (beat++ != 0) {
+                        dismiss();
+                        return false;
+                    }
+                    apparition = jumpscare(world, player);
+                    if (apparition == null) return false;
+                    player.playerNetServerHandler.sendPacket(new S29PacketSoundEffect(
+                            "mob.ghast.scream", apparition.posX, apparition.posY, apparition.posZ, 0.9F, 0.85F));
+                    nextBeat = now + 22;
+                    return true;
                 default: return false;
             }
             nextBeat = now + (event == Event.APPARITION ? 35 : 30);
@@ -268,7 +315,27 @@ public final class WorldHaunting {
 
     private static Actor show(WorldServer world, EntityPlayerMP player) {
         ChunkCoordinates position = nearbyGround(world, player, 7, 16);
-        if (position == null) return null;
+        return position == null ? null : showAt(world, player,
+                position.posX + 0.5, position.posY, position.posZ + 0.5, false);
+    }
+
+    private static Actor jumpscare(WorldServer world, EntityPlayerMP player) {
+        Vec3 look = player.getLookVec();
+        if (look == null) return null;
+        Vec3 eyes = Vec3.createVectorHelper(player.posX, player.posY + player.getEyeHeight(), player.posZ);
+        for (double distance : new double[] {2.2, 2.8, 3.4}) {
+            Vec3 face = eyes.addVector(look.xCoord * distance, look.yCoord * distance, look.zCoord * distance);
+            double y = face.yCoord - 1.6;
+            if (y < 1 || y + 2 >= world.getActualHeight() || !world.blockExists(
+                    MathHelper.floor_double(face.xCoord), MathHelper.floor_double(y), MathHelper.floor_double(face.zCoord))) continue;
+            if (world.rayTraceBlocks(eyes, face) != null) continue;
+            Actor actor = showAt(world, player, face.xCoord, y, face.zCoord, true);
+            if (actor != null) return actor;
+        }
+        return null;
+    }
+
+    private static Actor showAt(WorldServer world, EntityPlayerMP player, double x, double y, double z, boolean close) {
         Actor actor = new Actor(world);
         try {
             actor.applyProfile("herobrine", Fileset.profile("herobrine"));
@@ -282,34 +349,14 @@ public final class WorldHaunting {
         actor.frozen = true;
         actor.invulnerable = true;
         actor.look = player.getCommandSenderName();
-        double x = position.posX + 0.5;
-        double z = position.posZ + 0.5;
         float yaw = (float) Math.toDegrees(Math.atan2(player.posZ - z, player.posX - x)) - 90;
-        actor.setLocationAndAngles(x, position.posY, z, yaw, 0);
+        actor.setLocationAndAngles(x, y, z, yaw, 0);
+        if (close && (!world.getCollidingBoundingBoxes(actor, actor.boundingBox).isEmpty()
+                || !world.checkNoEntityCollision(actor.boundingBox, actor))) return null;
         actor.rotationYawHead = actor.renderYawOffset = yaw;
         if (!world.spawnEntityInWorld(actor)) return null;
         actor.burst();
         return actor;
-    }
-
-    private static boolean breakTorch(WorldServer world, EntityPlayerMP player) {
-        int radius = MathHelper.clamp_int(Fileset.config().hauntTorchRadius, 1, 8);
-        int x = MathHelper.floor_double(player.posX);
-        int y = MathHelper.floor_double(player.posY);
-        int z = MathHelper.floor_double(player.posZ);
-        UUID fakeId = UUID.nameUUIDFromBytes((DATA + ":" + world.provider.dimensionId).getBytes(StandardCharsets.UTF_8));
-        FakePlayer phantom = FakePlayerFactory.get(world, new GameProfile(fakeId, "[HerobrineAI]"));
-        for (int dy = -radius; dy <= radius; dy++) {
-            for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
-                int px = x + dx, py = y + dy, pz = z + dz;
-                if (!world.blockExists(px, py, pz) || world.getBlock(px, py, pz) != Blocks.torch
-                        || !world.canMineBlock(phantom, px, py, pz)) continue;
-                if (MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(px, py, pz, world, Blocks.torch,
-                        world.getBlockMetadata(px, py, pz), phantom))) continue;
-                return world.func_147480_a(px, py, pz, true);
-            }
-        }
-        return false;
     }
 
     private static boolean allowsAnimals(WorldServer world) {
@@ -353,7 +400,7 @@ public final class WorldHaunting {
                 world, position.posX + 0.5, position.posY, position.posZ + 0.5));
     }
 
-    private static ChunkCoordinates nearbyGround(WorldServer world, EntityPlayerMP player, int min, int max) {
+    static ChunkCoordinates nearbyGround(WorldServer world, EntityPlayerMP player, int min, int max) {
         int baseY = MathHelper.floor_double(player.posY);
         for (int attempt = 0; attempt < 18; attempt++) {
             double angle = world.rand.nextDouble() * 2 * Math.PI;
