@@ -110,7 +110,7 @@ Da F7, le frecce scorrono skin, NPC e sequenze. Il campo del pannello **Personag
 2. Metti **1 netherrack sopra il blocco centrale** e **4 torce di redstone in piedi sopra gli angoli**.
 3. Usa l'acciarino sulla **faccia superiore della netherrack** per accenderla. L'altare funziona nelle dimensioni con cielo, come l'Overworld.
 
-All'accensione cade un fulmine sull'altare. Dopo circa due secondi parte il temporale e arrivano altri quattro fulmini. Herobrine appare davanti a chi ha acceso l'altare e sparisce in una colonna di fumo. I fulmini del rituale sono effetti visivi e sonori, mentre il temporale è quello del mondo. L'apparizione richiede spazio vicino al giocatore.
+All'accensione cade un fulmine sull'altare. Dopo circa due secondi parte il temporale e arrivano altri quattro fulmini. Herobrine appare circa tre blocchi davanti a chi ha acceso l'altare, alla stessa quota dei piedi del giocatore, e sparisce in una colonna di fumo. I fulmini del rituale sono effetti visivi e sonori, mentre il temporale è quello del mondo. L'apparizione richiede spazio libero lungo la direzione orizzontale in cui è rivolto il giocatore.
 
 A fine rito parte l'infestazione naturale, con incontri ravvicinati o attese fino a due giorni di gioco. Il mondo salva l'attivazione. Per ripetere la scena, spegni l'infestazione con `/hb haunting off`, spegni il fuoco sulla netherrack e riaccendilo.
 

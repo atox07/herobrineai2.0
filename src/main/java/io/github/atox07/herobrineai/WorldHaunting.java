@@ -265,14 +265,7 @@ public final class WorldHaunting {
             if (!appeared && elapsed >= 106) {
                 appeared = true;
                 if (player.worldObj == world && player.isEntityAlive() && world.playerEntities.contains(player)) {
-                    apparition = jumpscare(world, player, null);
-                    if (apparition == null) {
-                        for (int offset : new int[] {0, 30, -30}) {
-                            double yaw = Math.toRadians(player.rotationYaw + offset);
-                            apparition = jumpscare(world, player, null, Vec3.createVectorHelper(-Math.sin(yaw), 0, Math.cos(yaw)));
-                            if (apparition != null) break;
-                        }
-                    }
+                    apparition = altarApparition(world, player);
                     if (apparition != null) ghast(player, apparition);
                 }
             }
@@ -469,6 +462,25 @@ public final class WorldHaunting {
     private static void ghast(EntityPlayerMP player, Actor apparition) {
         player.playerNetServerHandler.sendPacket(new S29PacketSoundEffect(
                 "mob.ghast.scream", apparition.posX, apparition.posY, apparition.posZ, 0.9F, 0.85F));
+    }
+
+    private static Actor altarApparition(WorldServer world, EntityPlayerMP player) {
+        double yaw = Math.toRadians(player.rotationYaw);
+        double feet = player.boundingBox.minY;
+        double eyeY = feet + player.getEyeHeight();
+        Vec3 eyes = Vec3.createVectorHelper(player.posX, eyeY, player.posZ);
+        int blockY = MathHelper.floor_double(feet);
+        if (blockY < 1 || feet + 2 >= world.getActualHeight()) return null;
+
+        for (double distance : new double[] {3, 2.5, 2, 1.5, 3.5, 4, 4.5}) {
+            double x = player.posX - Math.sin(yaw) * distance;
+            double z = player.posZ + Math.cos(yaw) * distance;
+            if (!world.blockExists(MathHelper.floor_double(x), blockY, MathHelper.floor_double(z))
+                    || world.rayTraceBlocks(eyes, Vec3.createVectorHelper(x, eyeY, z)) != null) continue;
+            Actor actor = showAt(world, player, x, feet, z, true, null);
+            if (actor != null) return actor;
+        }
+        return null;
     }
 
     private static Actor jumpscare(WorldServer world, EntityPlayerMP player, Actor template) {

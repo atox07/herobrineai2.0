@@ -78,6 +78,9 @@ public final class Packets {
         byte[] payload = ByteBuffer.allocate(28).putInt(dimension).putDouble(x).putDouble(y).putDouble(z).array();
         HerobrineAI.NETWORK.sendToAllAround(new Reply(ALTAR_LIGHTNING, "", payload),
                 new NetworkRegistry.TargetPoint(dimension, x, y, z, 128));
+        // Vanilla WorldClient does not broadcast playSoundEffect for a client-only bolt.
+        world.playSoundEffect(x, y, z, "ambient.weather.thunder", 4.0F, 0.8F + world.rand.nextFloat() * 0.2F);
+        world.playSoundEffect(x, y, z, "random.explode", 1.5F, 0.5F + world.rand.nextFloat() * 0.2F);
     }
 
     private Packets() {}
