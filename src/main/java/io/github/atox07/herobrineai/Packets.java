@@ -1,14 +1,18 @@
 package io.github.atox07.herobrineai;
 
+import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.common.network.simpleimpl.IMessage;
 import cpw.mods.fml.common.network.simpleimpl.IMessageHandler;
 import cpw.mods.fml.common.network.simpleimpl.MessageContext;
 import io.netty.buffer.ByteBuf;
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import net.minecraft.world.WorldServer;
 
 public final class Packets {
     public static final int CATALOG = 1;
     public static final int SKIN = 2;
+    public static final int ALTAR_LIGHTNING = 3;
     public static final int MAX_PAYLOAD = 24000;
 
     public static final class SkinRequest implements IMessage {
@@ -67,6 +71,13 @@ public final class Packets {
             HerobrineAI.proxy.receive(message);
             return null;
         }
+    }
+
+    static void lightningFlash(WorldServer world, double x, double y, double z) {
+        int dimension = world.provider.dimensionId;
+        byte[] payload = ByteBuffer.allocate(28).putInt(dimension).putDouble(x).putDouble(y).putDouble(z).array();
+        HerobrineAI.NETWORK.sendToAllAround(new Reply(ALTAR_LIGHTNING, "", payload),
+                new NetworkRegistry.TargetPoint(dimension, x, y, z, 128));
     }
 
     private Packets() {}

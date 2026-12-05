@@ -13,6 +13,7 @@ import io.github.atox07.herobrineai.HerobrineAI;
 import io.github.atox07.herobrineai.Packets;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.nio.ByteBuffer;
 import java.util.ArrayDeque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -24,6 +25,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.entity.boss.BossStatus;
+import net.minecraft.entity.effect.EntityLightningBolt;
 import net.minecraftforge.client.event.RenderPlayerEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraft.util.ResourceLocation;
@@ -92,6 +94,13 @@ public final class ClientProxy extends CommonProxy {
             if (reply == null) break;
             if (connection == null) continue;
             if (reply.kind == Packets.SKIN) load(reply);
+            if (reply.kind == Packets.ALTAR_LIGHTNING && game.theWorld != null && reply.payload.length == 28) {
+                ByteBuffer flash = ByteBuffer.wrap(reply.payload);
+                if (flash.getInt() == game.theWorld.provider.dimensionId) {
+                    double x = flash.getDouble(), y = flash.getDouble(), z = flash.getDouble();
+                    game.theWorld.addWeatherEffect(new EntityLightningBolt(game.theWorld, x, y, z));
+                }
+            }
             if (reply.kind == Packets.CATALOG && game.currentScreen instanceof DirectorScreen) {
                 ((DirectorScreen) game.currentScreen).catalog(reply.payload);
             }

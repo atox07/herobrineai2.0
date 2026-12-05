@@ -1,5 +1,6 @@
 package io.github.atox07.herobrineai;
 
+import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import java.io.IOException;
@@ -17,6 +18,8 @@ import net.minecraft.entity.passive.EntityBat;
 import net.minecraft.entity.passive.EntityWolf;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.init.Blocks;
+import net.minecraft.init.Items;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.play.server.S29PacketSoundEffect;
 import net.minecraft.util.ChunkCoordinates;
@@ -26,6 +29,7 @@ import net.minecraft.world.EnumDifficulty;
 import net.minecraft.world.WorldServer;
 import net.minecraft.world.WorldSavedData;
 import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.world.WorldEvent;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -72,12 +76,15 @@ public final class WorldHaunting {
         final Settings settings;
         long retryTick;
         Encounter encounter;
+        AltarRitual ritual;
 
         State(Settings settings) { this.settings = settings; }
 
         void cancel() {
             if (encounter != null) encounter.dismiss();
             encounter = null;
+            if (ritual != null) ritual.dismiss();
+            ritual = null;
             retryTick = 0;
         }
     }
@@ -175,13 +182,119 @@ public final class WorldHaunting {
     }
 
     private static boolean startJumpscare(WorldServer world, State state, EntityPlayerMP player, Actor actor) {
-        if (state.encounter != null) {
+        if (state.encounter != null || state.ritual != null) {
             throw new CommandException("Wait for the current encounter to finish.");
         }
         Encounter encounter = new Encounter(player, Event.JUMPSCARE, world.getTotalWorldTime(), actor);
         if (!encounter.tick(world, world.getTotalWorldTime())) return false;
         state.encounter = encounter;
         return true;
+    }
+
+    @SubscribeEvent(priority = EventPriority.LOWEST)
+    public void lightAltar(PlayerInteractEvent event) {
+        if (event.action != PlayerInteractEvent.Action.RIGHT_CLICK_BLOCK || event.face != 1
+                || event.useItem == cpw.mods.fml.common.eventhandler.Event.Result.DENY
+                || !(event.world instanceof WorldServer) || event.world.provider.hasNoSky
+                || !(event.entityPlayer instanceof EntityPlayerMP) || event.entityPlayer instanceof FakePlayer) return;
+        EntityPlayerMP player = (EntityPlayerMP) event.entityPlayer;
+        ItemStack held = player.getHeldItem();
+        if (held == null || held.getItem() != Items.flint_and_steel
+                || !isAltar(event.world, event.x, event.y, event.z)
+                || !event.world.isAirBlock(event.x, event.y + 1, event.z)) return;
+        State state = state((WorldServer) event.world);
+        if (!state.settings.enabled && state.ritual == null) {
+            state.ritual = new AltarRitual(player, event.x, event.y, event.z);
+        }
+    }
+
+    private static boolean isAltar(net.minecraft.world.World world, int x, int y, int z) {
+        if (y < 1 || y + 1 >= world.getActualHeight() || world.getBlock(x, y, z) != Blocks.netherrack) return false;
+        for (int dx = -1; dx <= 1; dx++) for (int dz = -1; dz <= 1; dz++) {
+            if (!world.blockExists(x + dx, y, z + dz)
+                    || world.getBlock(x + dx, y - 1, z + dz) != Blocks.gold_block) return false;
+            if (dx != 0 && dz != 0 && (world.getBlock(x + dx, y, z + dz) != Blocks.redstone_torch
+                    || world.getBlockMetadata(x + dx, y, z + dz) != 5)) return false;
+        }
+        return true;
+    }
+
+    private static final class AltarRitual {
+        private static final int[] STORM_FLASHES = {48, 62, 76, 90};
+        private final EntityPlayerMP player;
+        private final int x, y, z;
+        private long started = -1;
+        private int flash;
+        private boolean storm, appeared;
+        private Actor apparition;
+
+        AltarRitual(EntityPlayerMP player, int x, int y, int z) {
+            this.player = player;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        boolean tick(WorldServer world, State state, long now) {
+            if (started < 0) {
+                // The interact event precedes vanilla ignition. Confirm the fire after the action.
+                if (!world.blockExists(x, y + 1, z) || world.getBlock(x, y + 1, z) != Blocks.fire
+                        || !isAltar(world, x, y, z)) return false;
+                started = now;
+                Packets.lightningFlash(world, x + 0.5, y + 1, z + 0.5);
+                LOG.info("Herobrine altar lit by {} in dimension {}", player.getCommandSenderName(), world.provider.dimensionId);
+            }
+            long elapsed = now - started;
+            if (!storm && elapsed >= 38) {
+                storm = true;
+                world.getWorldInfo().setRaining(true);
+                world.getWorldInfo().setThundering(true);
+                world.getWorldInfo().setRainTime(1200);
+                world.getWorldInfo().setThunderTime(1200);
+            }
+            if (flash < STORM_FLASHES.length && elapsed >= STORM_FLASHES[flash]) {
+                double angle = world.rand.nextDouble() * 2 * Math.PI;
+                int distance = 6 + world.rand.nextInt(7);
+                int sx = MathHelper.floor_double(x + Math.cos(angle) * distance);
+                int sz = MathHelper.floor_double(z + Math.sin(angle) * distance);
+                if (world.blockExists(sx, y, sz)) {
+                    Packets.lightningFlash(world, sx + 0.5, world.getTopSolidOrLiquidBlock(sx, sz), sz + 0.5);
+                }
+                flash++;
+            }
+            if (!appeared && elapsed >= 106) {
+                appeared = true;
+                if (player.worldObj == world && player.isEntityAlive() && world.playerEntities.contains(player)) {
+                    apparition = jumpscare(world, player, null);
+                    if (apparition == null) {
+                        for (int offset : new int[] {0, 30, -30}) {
+                            double yaw = Math.toRadians(player.rotationYaw + offset);
+                            apparition = jumpscare(world, player, null, Vec3.createVectorHelper(-Math.sin(yaw), 0, Math.cos(yaw)));
+                            if (apparition != null) break;
+                        }
+                    }
+                    if (apparition != null) ghast(player, apparition);
+                }
+            }
+            if (elapsed < 126) return true;
+            dismiss();
+            state.settings.enabled = true;
+            state.settings.natural = true;
+            schedule(world, state.settings, now, true);
+            LOG.info("Herobrine altar activated natural haunting in dimension {}", world.provider.dimensionId);
+            return false;
+        }
+
+        void dismiss() {
+            if (apparition == null || apparition.isDead) return;
+            WorldServer world = (WorldServer) apparition.worldObj;
+            for (int line = 0; line < 5; line++) {
+                world.func_147487_a("largesmoke", apparition.posX, apparition.posY + line * 0.45,
+                        apparition.posZ, 5, 0.12, 0.18, 0.12, 0.025);
+            }
+            apparition.setDead();
+            apparition = null;
+        }
     }
 
     @SubscribeEvent public void onUnload(WorldEvent.Unload event) {
@@ -200,6 +313,10 @@ public final class WorldHaunting {
         WorldServer world = (WorldServer) event.world;
         State state = state(world);
         long now = world.getTotalWorldTime();
+        if (state.ritual != null) {
+            if (!state.ritual.tick(world, state, now)) state.ritual = null;
+            return;
+        }
         if (state.encounter != null && !state.encounter.tick(world, now)) state.encounter = null;
         if (!state.settings.enabled) return;
         if (state.settings.nextTick < 0) schedule(world, state.settings, now, false);
@@ -310,8 +427,7 @@ public final class WorldHaunting {
                     }
                     apparition = jumpscare(world, player, template);
                     if (apparition == null) return false;
-                    player.playerNetServerHandler.sendPacket(new S29PacketSoundEffect(
-                            "mob.ghast.scream", apparition.posX, apparition.posY, apparition.posZ, 0.9F, 0.85F));
+                    ghast(player, apparition);
                     nextBeat = now + 22;
                     return true;
                 default: return false;
@@ -350,9 +466,17 @@ public final class WorldHaunting {
                 position.posX + 0.5, position.posY, position.posZ + 0.5, false, null);
     }
 
+    private static void ghast(EntityPlayerMP player, Actor apparition) {
+        player.playerNetServerHandler.sendPacket(new S29PacketSoundEffect(
+                "mob.ghast.scream", apparition.posX, apparition.posY, apparition.posZ, 0.9F, 0.85F));
+    }
+
     private static Actor jumpscare(WorldServer world, EntityPlayerMP player, Actor template) {
         Vec3 look = player.getLookVec();
-        if (look == null) return null;
+        return look == null ? null : jumpscare(world, player, template, look);
+    }
+
+    private static Actor jumpscare(WorldServer world, EntityPlayerMP player, Actor template, Vec3 look) {
         Vec3 eyes = Vec3.createVectorHelper(player.posX, player.posY + player.getEyeHeight(), player.posZ);
         for (double distance : new double[] {2.2, 2.8, 3.4}) {
             Vec3 face = eyes.addVector(look.xCoord * distance, look.yCoord * distance, look.zCoord * distance);

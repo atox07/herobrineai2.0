@@ -104,6 +104,16 @@ Un file `characters/guardiano.json` può personalizzare il personaggio. Le modif
 
 Da F7, le frecce scorrono skin, NPC e sequenze. Il campo del pannello **Personaggi** accetta una battuta per **Parla**, le coordinate per **Muovi** e **Teletrasp.**, un bersaglio per **Attacca** o i parametri delle particelle per **Applica**. Con il campo vuoto, **Applica** usa la particella indicata sotto l'anteprima.
 
+## Altare di Herobrine
+
+1. Costruisci una piattaforma piena **3×3 con 9 blocchi d'oro**.
+2. Metti **1 netherrack sopra il blocco centrale** e **4 torce di redstone in piedi sopra gli angoli**.
+3. Usa l'acciarino sulla **faccia superiore della netherrack** per accenderla. L'altare funziona nelle dimensioni con cielo, come l'Overworld.
+
+All'accensione cade un fulmine sull'altare. Dopo circa due secondi parte il temporale e arrivano altri quattro fulmini. Herobrine appare davanti a chi ha acceso l'altare e sparisce in una colonna di fumo. I fulmini del rituale sono effetti visivi e sonori, mentre il temporale è quello del mondo. L'apparizione richiede spazio vicino al giocatore.
+
+A fine rito parte l'infestazione naturale, con incontri ravvicinati o attese fino a due giorni di gioco. Il mondo salva l'attivazione. Per ripetere la scena, spegni l'infestazione con `/hb haunting off`, spegni il fuoco sulla netherrack e riaccendilo.
+
 ## Infestazioni automatiche
 
 Usa `/hb haunting on` nella dimensione che vuoi infestare. La modalità rimane attiva anche dopo il riavvio del mondo. Non serve generare Herobrine a mano. Il comando richiede i permessi di regia.
