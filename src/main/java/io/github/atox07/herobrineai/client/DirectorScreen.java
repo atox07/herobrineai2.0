@@ -113,6 +113,7 @@ final class DirectorScreen extends GuiScreen {
         button(30, 114, 149, 50, "particle");
         button(31, 167, 149, 54, "apply");
         button(32, 225, 178, 85, "say");
+        button(33, 225, 201, 85, "inventory");
         textField(8, 179, 213, previous);
     }
 
@@ -327,6 +328,7 @@ final class DirectorScreen extends GuiScreen {
             case 32:
                 if (!input.getText().trim().isEmpty()) actorCommand("say", input.getText().trim());
                 return;
+            case 33: actorCommand("inventory", ""); return;
             case 40:
                 fields[page] = input.getText();
                 dialogue = !dialogue;
@@ -505,7 +507,7 @@ final class DirectorScreen extends GuiScreen {
         input.drawTextBox();
         String hint = page == HAUNTING ? label("timingHint") : page == RECORDING ? label("takeName")
                 : page == POWERS && powerPage != 0 ? label(powerPage == 1 ? "effectsHint" : "poseHint") : "";
-        drawString(fontRendererObj, display(status.isEmpty() ? hint : status, 300, ""), left + 8, top + 209, MUTED);
+        drawString(fontRendererObj, display(status.isEmpty() ? hint : status, page == ACTORS ? 215 : 300, ""), left + 8, top + 209, MUTED);
     }
 
     private String actorTitle() {

@@ -45,7 +45,7 @@ public final class DirectorCommand extends CommandBase {
         "explode <actor> [strength] [breakBlocks] | loop [intervalTicks] [strength] [breakBlocks] | off",
         "particle <actor> <type|#RRGGBB|off> [count] [intervalTicks] [radius] [durationTicks] [height] [add]",
         "say <actor> <message> | tell <actor> <player> <message>",
-        "equip <actor> <hand|boots|legs|chest|head> <item|none>",
+        "equip <actor> <hand|boots|legs|chest|head> <item|none> | inventory <actor>",
         "scene list | scene play|pause|resume|repeat|stop <id>",
         "scene add <id> <tick> <command> | scene clear <id>",
         "scene trigger <id> <x> <y> <z> <radius> | scene disarm <id>",
@@ -57,7 +57,7 @@ public final class DirectorCommand extends CommandBase {
             "skins", "reload", "remove", "removeall", "float", "fly", "gravity", "freeze", "lookat",
             "follow", "attack", "haunt", "haunting", "stop", "teleport", "move", "say", "tell", "particle",
             "vanish", "appear", "lightning", "explode", "invulnerable", "mode", "rotate", "sneak",
-            "run", "use", "swing", "equip", "position", "allworlds", "cancel", "scene", "dialogue", "record", "nameplate", "bossbar");
+            "run", "use", "swing", "equip", "inventory", "position", "allworlds", "cancel", "scene", "dialogue", "record", "nameplate", "bossbar");
 
     @Override public String getCommandName() { return "hb"; }
     @Override public List<String> getCommandAliases() { return Collections.singletonList("hb-ai"); }
@@ -160,7 +160,7 @@ public final class DirectorCommand extends CommandBase {
                 return;
             case "removeall":
                 List<Actor> current = actors(world);
-                for (Actor actor : current) actor.setDead();
+                for (Actor actor : current) actor.removeByCommand();
                 send(sender, "Removed " + current.size() + " loaded actors.");
                 return;
             case "allworlds":
@@ -215,7 +215,14 @@ public final class DirectorCommand extends CommandBase {
         need(args, 2, action + " <actor> ...");
         Actor actor = requireActor(world, args[1]);
         switch (action) {
-            case "remove": actor.setDead(); break;
+            case "remove": actor.removeByCommand(); break;
+            case "inventory":
+                if (!(sender instanceof EntityPlayerMP) || !actor.canEditInventory((EntityPlayerMP) sender)) {
+                    throw new CommandException("Choose a loaded actor that is not playing a recording.");
+                }
+                EntityPlayerMP viewer = (EntityPlayerMP) sender;
+                viewer.openGui(HerobrineAI.instance, HerobrineAI.INVENTORY_GUI, world, actor.getEntityId(), 0, 0);
+                break;
             case "position": position(sender, actor); break;
             case "float":
             case "fly":

@@ -47,6 +47,8 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
     public boolean floating, frozen, invulnerable, gravity = true;
     boolean ephemeral;
     boolean replaying;
+    ItemStack replayOriginalHand;
+    final ActorInventory inventory = new ActorInventory(this);
     private boolean running;
     public String target = "", look = "";
     private UUID uniqueTarget;
@@ -221,13 +223,34 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
         setSize(0.6F * size, 1.8F * size);
     }
 
+    boolean canEditInventory(EntityPlayer player) {
+        return !ephemeral && !replaying && isEntityAlive() && addedToChunk && worldObj == player.worldObj
+                && player.canCommandSenderUseCommand(2, "hb");
+    }
+
+    void removeByCommand() {
+        HerobrineAI.RECORDINGS.stop(this);
+        if (!ephemeral) inventory.dropAll();
+        setDead();
+    }
+
+    @Override protected void dropEquipment(boolean recentlyHit, int looting) {
+        if (!ephemeral) {
+            HerobrineAI.RECORDINGS.stop(this);
+            inventory.dropAll();
+        }
+    }
+
     void equip(String slot, String itemId) {
+        if (replaying) throw new IllegalStateException("Wait for playback to finish before changing equipment.");
         List<String> slots = java.util.Arrays.asList("hand", "boots", "legs", "chest", "head");
         int index = slots.indexOf(slot);
         if (index < 0) throw new IllegalArgumentException("Slot: hand, boots, legs, chest, head");
         Item item = "none".equals(itemId) ? null : (Item) Item.itemRegistry.getObject(itemId);
         if (item == null && !"none".equals(itemId)) throw new IllegalArgumentException("Unknown item: " + itemId);
+        ItemStack previous = getEquipmentInSlot(index);
         setCurrentItemOrArmor(index, item == null ? null : new ItemStack(item));
+        if (previous != null) inventory.stowOrDrop(previous);
     }
 
     public void setParticle(ParticleEffect effect, boolean append) {
@@ -503,7 +526,14 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
     }
 
     @Override public void writeEntityToNBT(NBTTagCompound tag) {
-        super.writeEntityToNBT(tag);
+        ItemStack playbackHand = getHeldItem();
+        if (replaying) setCurrentItemOrArmor(0, replayOriginalHand);
+        try {
+            super.writeEntityToNBT(tag);
+        } finally {
+            if (replaying) setCurrentItemOrArmor(0, playbackHand);
+        }
+        inventory.save(tag);
         tag.setString("Profile", profileId);
         tag.setString("Skin", skinId);
         tag.setString("Alias", alias);
@@ -532,6 +562,7 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
 
     @Override public void readEntityFromNBT(NBTTagCompound tag) {
         super.readEntityFromNBT(tag);
+        inventory.load(tag);
         if (!tag.hasKey("Profile")) return;
         profileId = tag.getString("Profile");
         alias = tag.getString("Alias");

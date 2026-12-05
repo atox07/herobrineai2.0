@@ -6,6 +6,7 @@ import cpw.mods.fml.common.FMLCommonHandler;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent;
 import io.github.atox07.herobrineai.Actor;
+import io.github.atox07.herobrineai.ActorContainer;
 import io.github.atox07.herobrineai.CommonProxy;
 import io.github.atox07.herobrineai.Fileset;
 import io.github.atox07.herobrineai.HerobrineAI;
@@ -49,6 +50,8 @@ public final class ClientProxy extends CommonProxy {
             this.modern = modern;
         }
     }
+
+    @Override public Object actorInventoryScreen(ActorContainer container) { return new ActorInventoryScreen(container); }
 
     @Override public void init() {
         director = new KeyBinding("key.herobrineai.director", Keyboard.KEY_F7, "key.categories.herobrineai");

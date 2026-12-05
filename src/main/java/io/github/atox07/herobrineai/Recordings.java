@@ -156,11 +156,13 @@ public final class Recordings {
             held = actor.getHeldItem();
             actor.stop();
             actor.replaying = true;
+            actor.replayOriginalHand = held;
             actor.syncMotion();
         }
 
         void release() {
             actor.replaying = false;
+            actor.replayOriginalHand = null;
             actor.sneak(wasSneaking);
             actor.run(wasRunning);
             actor.use(wasUsing);

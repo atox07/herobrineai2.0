@@ -14,7 +14,7 @@ Build locale con JDK 8: `./gradlew --no-daemon setupCIWorkspace build`. Il JAR r
 
 | Scheda | Controlli |
 | --- | --- |
-| **Personaggi** | Skin, anteprima, spawn, volo, apparizione, sparizione, movimento, particelle e chat. |
+| **Personaggi** | Skin, anteprima, spawn, volo, apparizione, sparizione, movimento, particelle, chat e inventario. |
 | **Poteri** | Autonoma e altre modalità, bersaglio, sguardo continuo, nome sopra la testa, barra boss, fulmini ed esplosioni singoli o in loop, invincibilità, equipaggiamento e pose. |
 | **Infestaz.** | Infestazione naturale o a tempo, stato, torce di redstone, alberi spogli, jumpscare e altri eventi. Puoi scegliere il giocatore bersaglio. |
 | **Registra** | Registra una ripresa, salvala o scartala, e riproducila con l'NPC selezionato. |
@@ -23,6 +23,13 @@ Build locale con JDK 8: `./gradlew --no-daemon setupCIWorkspace build`. Il JAR r
 Per registrare, genera o seleziona un NPC, apri **Registra**, scrivi un nome e premi **Inizia ripresa**. Il tuo avatar appare come l'NPC mentre continui a controllare il tuo personaggio. In terza persona puoi vedere il travestimento con **F5**. Premi di nuovo **F7** per salvare, poi seleziona la ripresa e premi **Avvia**. Puoi riutilizzare la ripresa con un altro NPC.
 
 La ripresa conserva fino a cinque minuti di posizione, direzione, salti, corsa, accovacciamento, colpi del braccio, posa d'uso e oggetto in mano. La riproduzione ricrea queste pose e animazioni. I colpi registrati sono visivi e non ripetono danni, modifiche del terreno o comandi. I file sono in `mods/HerobrineAI/recordings/`. Usa la dimensione originale e tieni caricati i chunk del percorso.
+
+
+### Inventario dell'NPC
+
+In **F7 → Personaggi**, seleziona l'NPC e premi **Inventario**. Puoi anche usare `/hb inventory <npc>`. Trascina un'arma o un oggetto dal tuo inventario allo slot **Mano** per farlo impugnare, oppure spostalo nello zaino da 27 slot. Le quattro caselle armatura usano le compatibilità dichiarate dagli oggetti Forge. Puoi trasferire oggetti di altre mod installate mantenendo incantesimi, danni e dati NBT. I contenuti e l'equipaggiamento si salvano con l'NPC.
+
+Con **Shift + clic** l'armatura va nello slot compatibile se libero e gli altri oggetti vanno nello zaino. L'inventario richiede i permessi di regia e si blocca durante la riproduzione, quando la mano mostra gli oggetti della ripresa. Equipaggiare un'arma di un'altra mod la rende visibile in mano. Le abilità e i meccanismi di fuoco dipendono da come quella mod li implementa.
 
 
 ## Prima scena
