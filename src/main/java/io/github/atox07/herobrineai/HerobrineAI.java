@@ -11,7 +11,7 @@ import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.common.registry.EntityRegistry;
 import cpw.mods.fml.relauncher.Side;
 
-@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.1.0",
+@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.1.1",
      acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:Forge@[10.13.4.1614,)")
 public final class HerobrineAI {
     public static final String ID = "herobrineai";

@@ -354,6 +354,8 @@ public final class DirectorCommand extends CommandBase {
         ChunkCoordinates origin = sender instanceof MinecraftServer ? world.getSpawnPoint() : sender.getPlayerCoordinates();
         double x = origin.posX + 0.5, y = origin.posY, z = origin.posZ + 0.5;
         float yaw = 0;
+        boolean explicitHeight = false;
+        double height = 0;
         if (args.length > next && "at".equals(args[next])) {
             if (args.length != next + 4) throw new WrongUsageException("/hb spawn <skin> at <x> <y> <z>");
             x = coordinate(x, args[next + 1]);
@@ -366,7 +368,9 @@ public final class DirectorCommand extends CommandBase {
             EntityLivingBase front = requireTarget(world, args[next + 1]);
             double facing = Math.toRadians(front.rotationYaw);
             x = front.posX - Math.sin(facing) * 3;
-            y = front.posY + (args.length == next + 3 ? number(args[next + 2], -8, 32) : 0);
+            explicitHeight = args.length == next + 3;
+            if (explicitHeight) height = number(args[next + 2], -8, 32);
+            y = front.posY + height;
             z = front.posZ + Math.cos(facing) * 3;
             yaw = front.rotationYaw + 180;
         } else if (sender instanceof EntityPlayerMP) {
@@ -380,7 +384,10 @@ public final class DirectorCommand extends CommandBase {
         Actor actor = new Actor(world);
         actor.alias = alias;
         actor.applyProfile(id, Fileset.profile(id));
-        if (actor.floating || actor.mode == Actor.Mode.FLOATING) y += Fileset.config().hoverHeight;
+        actor.prepareSpawn(height != 0);
+        if (!explicitHeight && (actor.floating || actor.mode == Actor.Mode.FLOATING)) {
+            y += Fileset.config().hoverHeight;
+        }
         validatePosition(x, y, z);
         world.getChunkFromBlockCoords(MathHelper.floor_double(x), MathHelper.floor_double(z));
         actor.setLocationAndAngles(x, y, z, yaw, 0);

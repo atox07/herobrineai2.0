@@ -126,7 +126,13 @@ public final class Actor extends EntityCreature {
                 setParticle(new ParticleEffect(particle, defaults.count, defaults.interval, defaults.radius, defaults.height, 0), true);
             }
         }
-        if ((floating || mode == Mode.FLOATING) && particles.isEmpty()) setParticle(ParticleEffect.defaults(), false);
+    }
+
+    void prepareSpawn(boolean hover) {
+        floating |= hover;
+        if ((floating || mode == Mode.FLOATING) && particles.isEmpty()) {
+            setParticle(ParticleEffect.defaults(), false);
+        }
     }
 
     static double clamp(double value, double min, double max) {

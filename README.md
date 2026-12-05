@@ -16,7 +16,6 @@ Incolla questi comandi in gioco, sostituendo `TuoNome` con il tuo nickname:
 
 ```text
 /hb spawn herobrine as fantasma front TuoNome 1.4
-/hb float fantasma true
 /hb freeze fantasma true
 /hb lookat fantasma TuoNome
 /hb particle fantasma #a03cff 8 6 0.6 0 0.9 add
@@ -24,7 +23,7 @@ Incolla questi comandi in gioco, sostituendo `TuoNome` con il tuo nickname:
 /hb vanish fantasma
 ```
 
-La levitazione aggiunge il fumo grigio. `particle … add` conserva gli altri strati. Esempio: `/hb particle fantasma portal 8 6 0.6 120 0.9 add` aggiunge portale per 6 secondi. Gli argomenti sono quantità, intervallo in tick, raggio, durata in tick (0 per durata illimitata) e altezza dell'emissione. Si possono usare fino a quattro strati per NPC, particelle vanilla 1.7.10 e colori `#RRGGBB`. `/hb particle fantasma off` spegne gli effetti continui.
+`front TuoNome 1.4` fa apparire il personaggio già sospeso, a 1,4 blocchi sopra i piedi del bersaglio, con fumo grigio continuo di default. `/hb float fantasma false` lo fa scendere. `particle … add` conserva gli altri strati. Esempio: `/hb particle fantasma portal 8 6 0.6 120 0.9 add` aggiunge portale per 6 secondi. Gli argomenti sono quantità, intervallo in tick, raggio, durata in tick (0 per durata illimitata) e altezza dell'emissione. Si possono usare fino a quattro strati per NPC, particelle vanilla 1.7.10 e colori `#RRGGBB`. `/hb particle fantasma off` spegne gli effetti continui.
 
 Usa `/hb help` per l'elenco completo. `/hb list` mostra alias o UUID. Se ci sono più NPC con lo stesso profilo, usa un alias o UUID per i comandi individuali. `list` e `removeall` agiscono sugli NPC nei chunk caricati della dimensione corrente.
 
