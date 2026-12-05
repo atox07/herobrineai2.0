@@ -112,6 +112,12 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
     void showBossBar(boolean visible) { flag(BOSS_BAR, visible); }
 
     Actor recordingDouble(int performer) {
+        Actor copy = appearanceDouble();
+        copy.dataWatcher.updateObject(PERFORMER, performer);
+        return copy;
+    }
+
+    Actor appearanceDouble() {
         Actor copy = new Actor(worldObj);
         copy.title = title;
         copy.nameColor = nameColor;
@@ -126,7 +132,10 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
         copy.floating = true;
         copy.frozen = true;
         copy.syncMotion();
-        copy.dataWatcher.updateObject(PERFORMER, performer);
+        for (int slot = 0; slot < ActorInventory.EQUIPMENT; slot++) {
+            ItemStack equipment = getEquipmentInSlot(slot);
+            if (equipment != null) copy.setCurrentItemOrArmor(slot, equipment.copy());
+        }
         return copy;
     }
 
@@ -161,8 +170,7 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
         mode = Mode.valueOf(profile.mode.toUpperCase(Locale.ROOT));
         flag(SHOW_NAME, profile.showName);
         scale(profile.scale);
-        getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(clamp(profile.health, 1, 1024));
-        setHealth(getMaxHealth());
+        setVitals(clamp(profile.health, 1, 1024), null);
         getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(clamp(profile.speed, 0.02, 1));
         damage = clamp(profile.damage, 0, 100);
         updateSkin(profile.skin == null ? id : profile.skin);
@@ -188,6 +196,11 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
     void syncMotion() {
         flag(AIRBORNE, airborne());
         flag(FROZEN, frozen || replaying);
+    }
+
+    void setVitals(double maximum, Float current) {
+        getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(maximum);
+        setHealth(current == null ? getMaxHealth() : current);
     }
 
     static double clamp(double value, double min, double max) {
@@ -316,6 +329,10 @@ public final class Actor extends EntityCreature implements IBossDisplayData {
     void pursue(Mode newMode, EntityLivingBase entity) {
         stop();
         mode = newMode;
+        if (mode == Mode.FOLLOW || mode == Mode.HOSTILE) {
+            frozen = false;
+            syncMotion();
+        }
         uniqueTarget = entity.getUniqueID();
         target = entity instanceof EntityPlayer ? entity.getCommandSenderName() : "";
     }

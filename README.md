@@ -25,6 +25,19 @@ Per registrare, genera o seleziona un NPC, apri **Registra**, scrivi un nome e p
 La ripresa conserva fino a cinque minuti di posizione, direzione, salti, corsa, accovacciamento, colpi del braccio, posa d'uso e oggetto in mano. La riproduzione ricrea queste pose e animazioni. I colpi registrati sono visivi e non ripetono danni, modifiche del terreno o comandi. I file sono in `mods/HerobrineAI/recordings/`. Usa la dimensione originale e tieni caricati i chunk del percorso.
 
 
+### Bersagli e vita dell'NPC
+
+In **F7 → Poteri → Modalità**, scegli l'NPC e usa le frecce di **Bersaglio** per selezionare un giocatore collegato nella stessa dimensione. **Segui** lo segue, **Ostile** lo insegue per attaccarlo e **Jumpscare NPC** fa apparire davanti a lui una copia temporanea dell'NPC scelto, con pelle ed equipaggiamento. Puoi aggiornare la lista senza chiudere il menu. L'NPC originale resta al suo posto.
+
+In **F7 → Poteri → Vita** puoi vedere gli HP. Scrivi `100` e premi **Imposta HP** per portare la vita massima e quella attuale a 100, oppure `100 60` per avere 60 HP su 100. Il massimo impostabile è 1024 HP. L'invincibilità si controlla dalla scheda **Effetti**.
+
+```text
+/hb jumpscare fantasma NomeGiocatore
+/hb follow fantasma NomeGiocatore
+/hb hostile fantasma NomeGiocatore
+/hb health fantasma 100 60
+```
+
 ### Inventario dell'NPC
 
 In **F7 → Personaggi**, seleziona l'NPC e premi **Inventario**. Puoi anche usare `/hb inventory <npc>`. Trascina un'arma o un oggetto dal tuo inventario allo slot **Mano** per farlo impugnare, oppure spostalo nello zaino da 27 slot. Le quattro caselle armatura usano le compatibilità dichiarate dagli oggetti Forge. Puoi trasferire oggetti di altre mod installate mantenendo incantesimi, danni e dati NBT. I contenuti e l'equipaggiamento si salvano con l'NPC.

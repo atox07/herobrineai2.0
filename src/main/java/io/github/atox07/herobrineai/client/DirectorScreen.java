@@ -34,7 +34,8 @@ final class DirectorScreen extends GuiScreen {
         {"lightning", "lightningLoop", "lightningOff", "bossOn", "explode", "explodeLoop", "explodeOff",
             "bossOff", "invulnerable", "vulnerable", "removeOne", "clearFx"},
         {"gravityOn", "gravityOff", "rotate", "equip", "sneakOn", "sneakOff", "runOn", "runOff",
-            "useOn", "useOff", "swing", "position"}
+            "useOn", "useOff", "swing", "position"},
+        {"healthGet", "healthSet", "healFull"}
     };
     private int page = ACTORS, powerPage, takeIndex, playerIndex, legacyIndex;
     private boolean dialogue, requested, confirmRemove;
@@ -120,12 +121,17 @@ final class DirectorScreen extends GuiScreen {
     private void buildPowers(String previous) {
         arrows(13, 14, 50);
         arrows(50, 51, 72);
-        button(52, 8, 94, 98, "behavior").enabled = powerPage != 0;
-        button(53, 110, 94, 98, "effects").enabled = powerPage != 1;
-        button(54, 212, 94, 98, "pose").enabled = powerPage != 2;
+        button(52, 8, 94, 74, "behavior").enabled = powerPage != 0;
+        button(53, 84, 94, 74, "effects").enabled = powerPage != 1;
+        button(54, 160, 94, 74, "pose").enabled = powerPage != 2;
+        button(55, 236, 94, 74, "stats").enabled = powerPage != 3;
         String[] powers = POWER_BUTTONS[powerPage];
         for (int i = 0; i < powers.length; i++) {
             button(100 + powerPage * 20 + i, 8 + (i % 4) * 76, 116 + (i / 4) * 22, 74, powers[i]);
+        }
+        if (powerPage == 0) {
+            button(112, 8, 183, 142, "actorJumpscare");
+            button(113, 154, 183, 156, "refreshTargets");
         }
         textField(8, 184, 302, previous);
         input.setVisible(powerPage != 0);
@@ -357,6 +363,7 @@ final class DirectorScreen extends GuiScreen {
             case 52:
             case 53:
             case 54:
+            case 55:
                 fields[page] = input.getText();
                 powerPage = button.id - 52;
                 build();
@@ -408,6 +415,8 @@ final class DirectorScreen extends GuiScreen {
             case 109: actorCommand("lookat", "off"); break;
             case 110: actorCommand("nameplate", "true"); break;
             case 111: actorCommand("nameplate", "false"); break;
+            case 112: actorCommand("jumpscare", playerTarget()); break;
+            case 113: refresh(); break;
             case 120: actorCommand("lightning", ""); break;
             case 121: actorCommand("lightning", "loop " + argument("40")); break;
             case 122: actorCommand("lightning", "off"); break;
@@ -432,8 +441,29 @@ final class DirectorScreen extends GuiScreen {
             case 149: actorCommand("use", "false"); break;
             case 150: actorCommand("swing", ""); break;
             case 151: actorCommand("position", ""); break;
+            case 160:
+                if (hasActor()) refresh();
+                break;
+            case 161: setHealth(); break;
+            case 162:
+                if (hasActor()) {
+                    actorCommand("health", "heal");
+                    refresh();
+                }
+                break;
             default: break;
         }
+    }
+
+    private void setHealth() {
+        if (!hasActor()) return;
+        String values = input.getText().trim();
+        if (values.isEmpty()) {
+            status = label("healthHint");
+            return;
+        }
+        actorCommand("health", values);
+        refresh();
     }
 
     private String category() { return dialogue ? "dialogue" : "scene"; }
@@ -464,6 +494,7 @@ final class DirectorScreen extends GuiScreen {
                 send("/hb " + category() + " add " + input.getText().trim());
                 refresh();
             } else if (page == ACTORS && !input.getText().trim().isEmpty()) actorCommand("say", input.getText().trim());
+            else if (page == POWERS && powerPage == 3) setHealth();
         } else input.textboxKeyTyped(character, code);
     }
 
@@ -479,6 +510,12 @@ final class DirectorScreen extends GuiScreen {
         } else if (page == POWERS) {
             row("actor", actorTitle(), 56, 240);
             row("target", playerTarget(), 78, 240);
+            if (powerPage == 3 && !actors.isEmpty()) {
+                JsonObject details = actorDetails();
+                String hp = String.format(java.util.Locale.ROOT, "%.1f / %.1f HP",
+                        details.get("hp").getAsFloat(), details.get("max").getAsFloat());
+                drawString(fontRendererObj, hp, left + 8, top + 150, WHITE);
+            }
         } else if (page == HAUNTING) {
             row("target", playerTarget(), 58, 240);
             drawString(fontRendererObj, label("haunting") + "  " + (hauntState.isEmpty() ? "—"
@@ -506,12 +543,17 @@ final class DirectorScreen extends GuiScreen {
         super.drawScreen(mouseX, mouseY, delta);
         input.drawTextBox();
         String hint = page == HAUNTING ? label("timingHint") : page == RECORDING ? label("takeName")
-                : page == POWERS && powerPage != 0 ? label(powerPage == 1 ? "effectsHint" : "poseHint") : "";
+                : page == POWERS && powerPage != 0
+                ? label(powerPage == 1 ? "effectsHint" : powerPage == 2 ? "poseHint" : "healthHint") : "";
         drawString(fontRendererObj, display(status.isEmpty() ? hint : status, page == ACTORS ? 215 : 300, ""), left + 8, top + 209, MUTED);
     }
 
     private String actorTitle() {
-        return actors.isEmpty() ? "" : actors.get(actorIndex).getValue().getAsString();
+        return actors.isEmpty() ? "" : actorDetails().get("title").getAsString();
+    }
+
+    private JsonObject actorDetails() {
+        return actors.get(actorIndex).getValue().getAsJsonObject();
     }
 
     private void row(String key, String value, int y, int pixels) {

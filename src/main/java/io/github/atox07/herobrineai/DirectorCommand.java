@@ -31,7 +31,8 @@ public final class DirectorCommand extends CommandBase {
         "fly|float <actor> <on|off> [vertical offset]",
         "gravity|freeze|invulnerable|sneak|run|use <actor> <true|false>",
         "mode <actor> <manual|autonomous|idle|follow|hostile|passive|floating|scripted> [target]",
-        "lookat|follow|attack|haunt <actor> <player|actor>",
+        "lookat|follow|attack|hostile|haunt <actor> <player|actor>",
+        "jumpscare <actor> [player] | health <actor> [maximum [current] | heal]",
         "lookat <actor> off | nameplate|bossbar <actor> <true|false>",
         "record start|play <actor> <take> | save | discard | stop <actor> | list",
         "attack|haunt <player> (legacy Herobrine)",
@@ -55,7 +56,7 @@ public final class DirectorCommand extends CommandBase {
 
     private static final List<String> ACTIONS = Arrays.asList("help", "catalog", "spawn", "list",
             "skins", "reload", "remove", "removeall", "float", "fly", "gravity", "freeze", "lookat",
-            "follow", "attack", "haunt", "haunting", "stop", "teleport", "move", "say", "tell", "particle",
+            "follow", "attack", "hostile", "jumpscare", "health", "haunt", "haunting", "stop", "teleport", "move", "say", "tell", "particle",
             "vanish", "appear", "lightning", "explode", "invulnerable", "mode", "rotate", "sneak",
             "run", "use", "swing", "equip", "inventory", "position", "allworlds", "cancel", "scene", "dialogue", "record", "nameplate", "bossbar");
 
@@ -81,6 +82,7 @@ public final class DirectorCommand extends CommandBase {
         Actor profileMatch = null;
         int matches = 0;
         for (Actor actor : actors(world)) {
+            if (actor.ephemeral) continue;
             if (actorId(actor).equalsIgnoreCase(key) || actor.getUniqueID().toString().equalsIgnoreCase(key)) return actor;
             if (actor.profileId.equalsIgnoreCase(key)) {
                 profileMatch = actor;
@@ -224,6 +226,21 @@ public final class DirectorCommand extends CommandBase {
                 viewer.openGui(HerobrineAI.instance, HerobrineAI.INVENTORY_GUI, world, actor.getEntityId(), 0, 0);
                 break;
             case "position": position(sender, actor); break;
+            case "jumpscare":
+                if (args.length > 3) throw new WrongUsageException("/hb jumpscare <actor> [player]");
+                HerobrineAI.HAUNTING.actorJumpscare((WorldServer) world, sender, actor, args.length == 3 ? args[2] : null);
+                break;
+            case "health":
+                if (args.length > 4) throw new WrongUsageException("/hb health <actor> [maximum [current] | heal]");
+                if (args.length == 3 && args[2].equalsIgnoreCase("heal")) {
+                    actor.setHealth(actor.getMaxHealth());
+                } else if (args.length >= 3) {
+                    double maximum = number(args[2], 1, 1024);
+                    Float current = args.length == 4 ? (float) number(args[3], 1, maximum) : null;
+                    actor.setVitals(maximum, current);
+                }
+                send(sender, healthSummary(actor));
+                break;
             case "float":
             case "fly":
             case "gravity":
@@ -239,6 +256,7 @@ public final class DirectorCommand extends CommandBase {
             case "lookat":
             case "follow":
             case "attack":
+            case "hostile":
             case "haunt":
                 need(args, 3, action + " <actor> <target>");
                 if (action.equals("lookat") && args[2].equalsIgnoreCase("off")) {
@@ -249,7 +267,8 @@ public final class DirectorCommand extends CommandBase {
                 if (actor == target) throw new CommandException("An actor cannot target itself.");
                 if (action.equals("lookat")) actor.look = args[2];
                 else actor.pursue(action.equals("follow") ? Actor.Mode.FOLLOW
-                        : action.equals("attack") ? Actor.Mode.HOSTILE : Actor.Mode.AUTONOMOUS, target);
+                        : action.equals("haunt") ? Actor.Mode.AUTONOMOUS : Actor.Mode.HOSTILE, target);
+                send(sender, actorId(actor) + " → " + target.getCommandSenderName() + " (" + action + ")");
                 break;
             case "mode":
                 need(args, 3, "mode <actor> <mode> [target]");
@@ -259,6 +278,7 @@ public final class DirectorCommand extends CommandBase {
                     EntityLivingBase subject = requireTarget(world, args[3]);
                     if (actor == subject) throw new CommandException("An actor cannot target itself.");
                     actor.pursue(mode, subject);
+                    send(sender, actorId(actor) + " → " + subject.getCommandSenderName() + " (" + mode + ")");
                 } else {
                     actor.stop();
                     actor.mode = mode;
@@ -496,6 +516,10 @@ public final class DirectorCommand extends CommandBase {
         send(sender, String.format(Locale.ROOT, "%s — %.2f %.2f %.2f", actorId(actor), actor.posX, actor.posY, actor.posZ));
     }
 
+    private static String healthSummary(Actor actor) {
+        return String.format(Locale.ROOT, "%s — %.1f / %.1f HP", actorId(actor), actor.getHealth(), actor.getMaxHealth());
+    }
+
     private static void catalog(EntityPlayerMP player) {
         Fileset.refresh();
         JsonObject data = new JsonObject();
@@ -509,8 +533,13 @@ public final class DirectorCommand extends CommandBase {
         JsonObject actors = new JsonObject();
         count = 0;
         for (Actor actor : actors(player.worldObj)) {
+            if (actor.ephemeral) continue;
             if (count++ >= 48) break;
-            actors.addProperty(actorId(actor), actor.title);
+            JsonObject entry = new JsonObject();
+            entry.addProperty("title", actor.title);
+            entry.addProperty("hp", actor.getHealth());
+            entry.addProperty("max", actor.getMaxHealth());
+            actors.add(actorId(actor), entry);
         }
         data.add("actors", actors);
         data.addProperty("recording", HerobrineAI.RECORDINGS.active(player));
@@ -572,12 +601,14 @@ public final class DirectorCommand extends CommandBase {
                     options.addAll(Arrays.asList("off", "gray", "purple", "#a03cff"));
                     break;
                 case "follow":
+                case "hostile":
+                case "jumpscare":
                 case "lookat":
                 case "attack":
                 case "haunt":
                 case "tell":
                     options.addAll(Arrays.asList(MinecraftServer.getServer().getAllUsernames()));
-                    if (!action.equals("tell")) for (Actor actor : actors(sender.getEntityWorld())) options.add(actorId(actor));
+                    if (!action.equals("tell") && !action.equals("jumpscare")) for (Actor actor : actors(sender.getEntityWorld())) options.add(actorId(actor));
                     break;
                 case "mode":
                     for (Actor.Mode mode : Actor.Mode.values()) options.add(mode.name().toLowerCase(Locale.ROOT));

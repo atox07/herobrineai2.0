@@ -17,7 +17,7 @@ import net.minecraft.entity.Entity;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.world.World;
 
-@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.5.1",
+@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.5.2",
      acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:Forge@[10.13.4.1614,)")
 public final class HerobrineAI {
     public static final String ID = "herobrineai";

@@ -142,27 +142,46 @@ public final class WorldHaunting {
         if (args.length < 3 || args.length > 4) {
             throw new WrongUsageException("/hb haunting cue <redstone|tree|jumpscare> [player]");
         }
-        Object target = args.length == 4 ? world.getPlayerEntityByName(args[3]) : sender;
-        if (!(target instanceof EntityPlayerMP) || target instanceof FakePlayer || !((EntityPlayerMP) target).isEntityAlive()) {
-            throw new CommandException("Choose a living player in this dimension.");
-        }
-        EntityPlayerMP player = (EntityPlayerMP) target;
+        EntityPlayerMP player = requirePlayer(world, sender, args.length == 4 ? args[3] : null);
         boolean performed;
         switch (args[2].toLowerCase(java.util.Locale.ROOT)) {
             case "redstone": performed = HauntingTerrain.placeRedstone(world, player); break;
             case "tree": performed = HauntingTerrain.bareTree(world, player); break;
             case "jumpscare":
-                if (state.encounter != null) {
-                    throw new CommandException("Wait for the current encounter to finish.");
-                }
-                Encounter encounter = new Encounter(player, Event.JUMPSCARE, world.getTotalWorldTime());
-                performed = encounter.tick(world, world.getTotalWorldTime());
-                if (performed) state.encounter = encounter;
+                performed = startJumpscare(world, state, player, null);
                 break;
             default: throw new WrongUsageException("/hb haunting cue <redstone|tree|jumpscare> [player]");
         }
         if (!performed) throw new CommandException("No suitable location nearby for " + args[2] + ".");
         DirectorCommand.send(sender, "Haunting cue " + args[2] + " — " + player.getCommandSenderName());
+    }
+
+    void actorJumpscare(WorldServer world, ICommandSender sender, Actor actor, String target) {
+        if (actor.ephemeral) throw new CommandException("Select a regular NPC for a jumpscare.");
+        EntityPlayerMP player = requirePlayer(world, sender, target);
+        if (!startJumpscare(world, state(world), player, actor)) {
+            throw new CommandException("No suitable location nearby for jumpscare.");
+        }
+        DirectorCommand.send(sender, "Jumpscare " + actor.title + " — " + player.getCommandSenderName());
+    }
+
+    private static EntityPlayerMP requirePlayer(WorldServer world, ICommandSender sender, String target) {
+        Object candidate = target == null ? sender : world.getPlayerEntityByName(target);
+        if (!(candidate instanceof EntityPlayerMP) || candidate instanceof FakePlayer
+                || !((EntityPlayerMP) candidate).isEntityAlive()) {
+            throw new CommandException("Choose a living player in this dimension.");
+        }
+        return (EntityPlayerMP) candidate;
+    }
+
+    private static boolean startJumpscare(WorldServer world, State state, EntityPlayerMP player, Actor actor) {
+        if (state.encounter != null) {
+            throw new CommandException("Wait for the current encounter to finish.");
+        }
+        Encounter encounter = new Encounter(player, Event.JUMPSCARE, world.getTotalWorldTime(), actor);
+        if (!encounter.tick(world, world.getTotalWorldTime())) return false;
+        state.encounter = encounter;
+        return true;
     }
 
     @SubscribeEvent public void onUnload(WorldEvent.Unload event) {
@@ -233,13 +252,19 @@ public final class WorldHaunting {
     private static final class Encounter {
         final EntityPlayerMP player;
         final Event event;
+        final Actor template;
         long nextBeat;
         int beat, wolves, bats;
         Actor apparition;
 
         Encounter(EntityPlayerMP player, Event event, long now) {
+            this(player, event, now, null);
+        }
+
+        Encounter(EntityPlayerMP player, Event event, long now, Actor template) {
             this.player = player;
             this.event = event;
+            this.template = template;
             nextBeat = now;
             LOG.debug("Starting {} encounter near {}", event, player.getCommandSenderName());
         }
@@ -283,7 +308,7 @@ public final class WorldHaunting {
                         dismiss();
                         return false;
                     }
-                    apparition = jumpscare(world, player);
+                    apparition = jumpscare(world, player, template);
                     if (apparition == null) return false;
                     player.playerNetServerHandler.sendPacket(new S29PacketSoundEffect(
                             "mob.ghast.scream", apparition.posX, apparition.posY, apparition.posZ, 0.9F, 0.85F));
@@ -322,33 +347,35 @@ public final class WorldHaunting {
     private static Actor show(WorldServer world, EntityPlayerMP player) {
         ChunkCoordinates position = nearbyGround(world, player, 7, 16);
         return position == null ? null : showAt(world, player,
-                position.posX + 0.5, position.posY, position.posZ + 0.5, false);
+                position.posX + 0.5, position.posY, position.posZ + 0.5, false, null);
     }
 
-    private static Actor jumpscare(WorldServer world, EntityPlayerMP player) {
+    private static Actor jumpscare(WorldServer world, EntityPlayerMP player, Actor template) {
         Vec3 look = player.getLookVec();
         if (look == null) return null;
         Vec3 eyes = Vec3.createVectorHelper(player.posX, player.posY + player.getEyeHeight(), player.posZ);
         for (double distance : new double[] {2.2, 2.8, 3.4}) {
             Vec3 face = eyes.addVector(look.xCoord * distance, look.yCoord * distance, look.zCoord * distance);
-            double y = face.yCoord - 1.6;
+            double y = face.yCoord - 1.6 * (template == null ? 1 : template.actorScale());
             if (y < 1 || y + 2 >= world.getActualHeight() || !world.blockExists(
                     MathHelper.floor_double(face.xCoord), MathHelper.floor_double(y), MathHelper.floor_double(face.zCoord))) continue;
             if (world.rayTraceBlocks(eyes, face) != null) continue;
-            Actor actor = showAt(world, player, face.xCoord, y, face.zCoord, true);
+            Actor actor = showAt(world, player, face.xCoord, y, face.zCoord, true, template);
             if (actor != null) return actor;
         }
         return null;
     }
 
-    private static Actor showAt(WorldServer world, EntityPlayerMP player, double x, double y, double z, boolean close) {
-        Actor actor = new Actor(world);
-        try {
-            actor.applyProfile("herobrine", Fileset.profile("herobrine"));
-            actor.prepareSpawn(false);
-        } catch (IOException | RuntimeException error) {
-            LOG.warn("Cannot load Herobrine's apparition profile.", error);
-            return null;
+    private static Actor showAt(WorldServer world, EntityPlayerMP player, double x, double y, double z, boolean close, Actor template) {
+        Actor actor = template == null ? new Actor(world) : template.appearanceDouble();
+        if (template == null) {
+            try {
+                actor.applyProfile("herobrine", Fileset.profile("herobrine"));
+                actor.prepareSpawn(false);
+            } catch (IOException | RuntimeException error) {
+                LOG.warn("Cannot load Herobrine's apparition profile.", error);
+                return null;
+            }
         }
         actor.ephemeral = true;
         actor.stop();
