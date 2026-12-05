@@ -12,22 +12,33 @@ Build locale con JDK 8: `./gradlew --no-daemon setupCIWorkspace build`. Il JAR r
 
 ## Prima scena
 
-Incolla questi comandi in gioco, sostituendo `TuoNome` con il tuo nickname:
+Incolla questi comandi in gioco:
 
 ```text
-/hb spawn herobrine as fantasma front TuoNome 1.4
-/hb freeze fantasma true
-/hb lookat fantasma TuoNome
+/hb spawn herobrine as fantasma
 /hb particle fantasma #a03cff 8 6 0.6 0 0.9 add
 /hb say fantasma Il Pandemonium è iniziato.
 /hb vanish fantasma
 ```
 
-`front TuoNome 1.4` fa apparire il personaggio già sospeso, a 1,4 blocchi sopra i piedi del bersaglio, con fumo grigio continuo di default. `/hb float fantasma false` lo fa scendere. `particle … add` conserva gli altri strati. Esempio: `/hb particle fantasma portal 8 6 0.6 120 0.9 add` aggiunge portale per 6 secondi. Gli argomenti sono quantità, intervallo in tick, raggio, durata in tick (0 per durata illimitata) e altezza dell'emissione. Si possono usare fino a quattro strati per NPC, particelle vanilla 1.7.10 e colori `#RRGGBB`. `/hb particle fantasma off` spegne gli effetti continui.
+Dalla v0.4.0, `/hb spawn` e il pulsante **Genera** creano l'NPC circa quattro blocchi davanti al giocatore, già sospeso, invincibile e con il fumo grigio di default. L'altezza predefinita è 1,4 blocchi e si può cambiare con `hoverHeight`. `front TuoNome 3` usa un'altezza esplicita, mentre `at x y z` usa le coordinate esatte. Gli NPC resistono alle spinte dei giocatori. `/hb fly fantasma off` toglie la levitazione e `/hb invulnerable fantasma false` rende l'NPC vulnerabile. `particle … add` conserva gli altri strati. Esempio: `/hb particle fantasma portal 8 6 0.6 120 0.9 add` aggiunge portale per 6 secondi. Gli argomenti sono quantità, intervallo in tick, raggio, durata in tick (0 per durata illimitata) e altezza dell'emissione. Si possono usare fino a quattro strati per NPC, particelle vanilla 1.7.10 e colori `#RRGGBB`. `/hb particle fantasma off` spegne gli effetti continui.
 
 Usa `/hb help` per l'elenco completo. `/hb list` mostra alias o UUID. Se ci sono più NPC con lo stesso profilo, usa un alias o UUID per i comandi individuali. `list` e `removeall` agiscono sugli NPC nei chunk caricati della dimensione corrente.
 
-Per un volo verso l'alto, abilita `float`, rimuovi il blocco con `freeze false` e usa `/hb move fantasma ~ ~3 ~`. La modalità `manual` lascia il controllo al regista. `autonomous` usa le apparizioni e le sparizioni del comportamento di infestazione, `follow` e `hostile` accettano un giocatore o un NPC, `idle` ferma le azioni, `passive` evita attacchi, `floating` mantiene l'NPC sospeso e `scripted` permette di controllarlo da una scena senza iniziative autonome.
+Per spostare un NPC in volo usa `/hb fly fantasma on` e poi `/hb move fantasma ~ ~3 ~`. Se lo avevi bloccato, usa prima `/hb freeze fantasma false`. Si può anche alzarlo istantaneamente con `/hb fly fantasma on 1`. I comandi `float` precedenti continuano a funzionare. La modalità `manual` lascia il controllo al regista. `autonomous` usa le apparizioni e le sparizioni del comportamento di infestazione, `follow` e `hostile` accettano un giocatore o un NPC, `idle` ferma le azioni, `passive` evita attacchi, `floating` mantiene l'NPC sospeso e `scripted` permette di controllarlo da una scena senza iniziative autonome.
+
+## Fulmini ed esplosioni
+
+| Comando | Effetto |
+| --- | --- |
+| `/hb lightning fantasma` | Un fulmine nella posizione attuale dell'NPC. |
+| `/hb lightning fantasma loop 40` | Un fulmine subito, poi uno ogni 40 tick, circa 2 secondi. |
+| `/hb lightning fantasma off` | Ferma i prossimi fulmini di questo NPC. |
+| `/hb explode fantasma` | Una singola esplosione di potenza 2 senza distruggere blocchi. |
+| `/hb explode fantasma loop 60 2 false` | Un'esplosione subito, poi una ogni 60 tick, circa 3 secondi. |
+| `/hb explode fantasma off` | Ferma le prossime esplosioni di questo NPC. |
+
+Gli intervalli vanno da 20 a 12.000 tick. I loop sono indipendenti, seguono l'NPC e si sospendono quando è invisibile. Si spengono quando l'NPC viene rimosso o scaricato. I fulmini sono quelli vanilla e possono incendiare blocchi. L'ultimo parametro di `explode … loop` abilita la distruzione dei blocchi quando impostato su `true`; le esplosioni possono comunque danneggiare altri personaggi o giocatori.
 
 ## Skin e profili
 

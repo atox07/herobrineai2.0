@@ -15,7 +15,6 @@ import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
 import net.minecraft.command.WrongUsageException;
 import net.minecraft.entity.EntityLivingBase;
-import net.minecraft.entity.effect.EntityLightningBolt;
 import net.minecraft.entity.player.EntityPlayerMP;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.ChatComponentText;
@@ -29,7 +28,7 @@ public final class DirectorCommand extends CommandBase {
         "spawn <profile|skin> [as alias] [at x y z | front player [height]]",
         "list | skins | reload | removeall | cancel | allworlds",
         "remove <actor> | position <actor> | catalog",
-        "float <actor> <true|false> [vertical offset]",
+        "fly|float <actor> <on|off> [vertical offset]",
         "gravity|freeze|invulnerable|sneak|run|use <actor> <true|false>",
         "mode <actor> <manual|autonomous|idle|follow|hostile|passive|floating|scripted> [target]",
         "lookat|follow|attack|haunt <actor> <player|actor>",
@@ -37,9 +36,11 @@ public final class DirectorCommand extends CommandBase {
         "haunting on [minSeconds maxSeconds] | off | status",
         "haunting cue <redstone|tree|jumpscare> [player]",
         "burn|curse|heads|bury|cave|pyramid|temple|graveyard <player>",
-        "stop|swing|vanish|appear|lightning <actor>",
+        "stop|swing|vanish|appear <actor>",
+        "lightning <actor> [loop [intervalTicks] | off]",
         "teleport|move <actor> <x> <y> <z> (supports ~)",
-        "rotate <actor> <yaw> <pitch> | explode <actor> [strength] [break blocks]",
+        "rotate <actor> <yaw> <pitch>",
+        "explode <actor> [strength] [breakBlocks] | loop [intervalTicks] [strength] [breakBlocks] | off",
         "particle <actor> <type|#RRGGBB|off> [count] [intervalTicks] [radius] [durationTicks] [height] [add]",
         "say <actor> <message> | tell <actor> <player> <message>",
         "equip <actor> <hand|boots|legs|chest|head> <item|none>",
@@ -51,7 +52,7 @@ public final class DirectorCommand extends CommandBase {
     };
 
     private static final List<String> ACTIONS = Arrays.asList("help", "catalog", "spawn", "list",
-            "skins", "reload", "remove", "removeall", "float", "gravity", "freeze", "lookat",
+            "skins", "reload", "remove", "removeall", "float", "fly", "gravity", "freeze", "lookat",
             "follow", "attack", "haunt", "haunting", "stop", "teleport", "move", "say", "tell", "particle",
             "vanish", "appear", "lightning", "explode", "invulnerable", "mode", "rotate", "sneak",
             "run", "use", "swing", "equip", "position", "allworlds", "cancel", "scene", "dialogue");
@@ -209,6 +210,7 @@ public final class DirectorCommand extends CommandBase {
             case "remove": actor.setDead(); break;
             case "position": position(sender, actor); break;
             case "float":
+            case "fly":
             case "gravity":
             case "freeze":
             case "invulnerable":
@@ -270,12 +272,8 @@ public final class DirectorCommand extends CommandBase {
                 actor.rotationPitch = (float) number(args[3], -90, 90);
                 break;
             case "lightning":
-                world.addWeatherEffect(new EntityLightningBolt(world, actor.posX, actor.posY, actor.posZ));
-                break;
             case "explode":
-                float strength = args.length > 2 ? (float) number(args[2], 0, 8) : 2;
-                world.newExplosion(actor, actor.posX, actor.posY, actor.posZ, strength, false,
-                        args.length > 3 && parseBoolean(sender, args[3]));
+                effect(sender, actor, action, args);
                 break;
             case "particle": particle(actor, args); break;
             case "say":
@@ -294,18 +292,54 @@ public final class DirectorCommand extends CommandBase {
         }
     }
 
+    private static void effect(ICommandSender sender, Actor actor, String action, String[] args) {
+        boolean lightning = action.equals("lightning");
+        String operation = args.length > 2 ? args[2].toLowerCase(Locale.ROOT) : "";
+        if (operation.equals("off") && args.length == 3) {
+            if (lightning) actor.lightningLoop(0);
+            else actor.explosionLoop(0, 0, false);
+            send(sender, action + " loop off — " + actorId(actor));
+            return;
+        }
+        if (operation.equals("loop") && args.length <= (lightning ? 4 : 6)) {
+            int interval = args.length > 3 ? integer(args[3], 20, 12000) : lightning ? 40 : 60;
+            if (lightning) {
+                actor.lightningLoop(interval);
+            } else {
+                float strength = args.length > 4 ? (float) number(args[4], 0, 8) : 2;
+                boolean breakBlocks = args.length > 5 && parseBoolean(sender, args[5]);
+                actor.explosionLoop(interval, strength, breakBlocks);
+            }
+            send(sender, action + " loop every " + interval + " ticks — " + actorId(actor));
+            return;
+        }
+        if (lightning) {
+            if (args.length != 2) throw new WrongUsageException("/hb lightning <actor> [loop [intervalTicks] | off]");
+            actor.lightning();
+        } else {
+            if (args.length > 4 || operation.equals("off") || operation.equals("loop")) {
+                throw new WrongUsageException("/hb explode <actor> [strength] [breakBlocks] | loop [intervalTicks] [strength] [breakBlocks] | off");
+            }
+            float strength = args.length > 2 ? (float) number(args[2], 0, 8) : 2;
+            actor.explode(strength, args.length > 3 && parseBoolean(sender, args[3]));
+        }
+    }
+
     private static void toggle(Actor actor, String action, String[] args) {
         need(args, 3, action + " <actor> <true|false>");
-        if (!args[2].equalsIgnoreCase("true") && !args[2].equalsIgnoreCase("false")) {
-            throw new CommandException("Expected true or false.");
+        boolean flight = action.equals("fly") || action.equals("float");
+        String setting = args[2].toLowerCase(Locale.ROOT);
+        if (!setting.equals("true") && !setting.equals("false") && !(flight && (setting.equals("on") || setting.equals("off")))) {
+            throw new CommandException(flight ? "Expected on or off." : "Expected true or false.");
         }
-        boolean value = Boolean.parseBoolean(args[2]);
+        boolean value = setting.equals("true") || setting.equals("on");
         switch (action) {
+            case "fly":
             case "float":
                 double offset = args.length > 3 ? number(args[3], -32, 32) : 0;
                 if (value) {
                     validatePosition(actor.posX, actor.posY + offset, actor.posZ);
-                    actor.setParticle(ParticleEffect.defaults(), true);
+                    actor.prepareSpawn(true);
                     if (offset != 0) actor.setPositionAndUpdate(actor.posX, actor.posY + offset, actor.posZ);
                 }
                 actor.floating = value;
@@ -319,6 +353,7 @@ public final class DirectorCommand extends CommandBase {
             case "use": actor.use(value); break;
             default: throw new IllegalArgumentException(action);
         }
+        actor.syncMotion();
     }
 
     private static void particle(Actor actor, String[] args) {
@@ -366,33 +401,33 @@ public final class DirectorCommand extends CommandBase {
             x = coordinate(x, args[next + 1]);
             y = coordinate(y, args[next + 2]);
             z = coordinate(z, args[next + 3]);
+            explicitHeight = true;
         } else if (args.length > next) {
             if (!"front".equals(args[next]) || args.length < next + 2 || args.length > next + 3) {
                 throw new WrongUsageException("/hb spawn <skin> [as alias] [at x y z | front player [height]]");
             }
             EntityLivingBase front = requireTarget(world, args[next + 1]);
             double facing = Math.toRadians(front.rotationYaw);
-            x = front.posX - Math.sin(facing) * 3;
+            x = front.posX - Math.sin(facing) * 4;
             explicitHeight = args.length == next + 3;
             if (explicitHeight) height = number(args[next + 2], -8, 32);
             y = front.posY + height;
-            z = front.posZ + Math.cos(facing) * 3;
+            z = front.posZ + Math.cos(facing) * 4;
             yaw = front.rotationYaw + 180;
         } else if (sender instanceof EntityPlayerMP) {
             EntityPlayerMP player = (EntityPlayerMP) sender;
             yaw = player.rotationYaw + 180;
             double facing = Math.toRadians(player.rotationYaw);
-            x = player.posX - Math.sin(facing) * 2;
+            x = player.posX - Math.sin(facing) * 4;
             y = player.posY;
-            z = player.posZ + Math.cos(facing) * 2;
+            z = player.posZ + Math.cos(facing) * 4;
         }
         Actor actor = new Actor(world);
         actor.alias = alias;
         actor.applyProfile(id, Fileset.profile(id));
-        actor.prepareSpawn(height != 0);
-        if (!explicitHeight && (actor.floating || actor.mode == Actor.Mode.FLOATING)) {
-            y += Fileset.config().hoverHeight;
-        }
+        actor.invulnerable = true;
+        actor.prepareSpawn(true);
+        if (!explicitHeight) y += Fileset.config().hoverHeight;
         validatePosition(x, y, z);
         world.getChunkFromBlockCoords(MathHelper.floor_double(x), MathHelper.floor_double(z));
         actor.setLocationAndAngles(x, y, z, yaw, 0);
@@ -519,7 +554,14 @@ public final class DirectorCommand extends CommandBase {
                 case "scene": options.addAll(Fileset.names("scenes", ".json")); break;
                 case "dialogue": options.addAll(Fileset.names("dialogues", ".json")); break;
                 case "equip": options.addAll(Arrays.asList("hand", "boots", "legs", "chest", "head")); break;
+                case "lightning":
+                case "explode":
+                    options.addAll(Arrays.asList("loop", "off"));
+                    break;
+                case "fly":
                 case "float":
+                    options.addAll(Arrays.asList("on", "off", "true", "false"));
+                    break;
                 case "gravity":
                 case "freeze":
                 case "invulnerable":

@@ -347,6 +347,7 @@ public final class WorldHaunting {
         actor.ephemeral = true;
         actor.stop();
         actor.frozen = true;
+        actor.syncMotion();
         actor.invulnerable = true;
         actor.look = player.getCommandSenderName();
         float yaw = (float) Math.toDegrees(Math.atan2(player.posZ - z, player.posX - x)) - 90;

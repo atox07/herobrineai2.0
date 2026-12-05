@@ -5,7 +5,9 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
+import net.minecraft.entity.Entity;
 import net.minecraft.entity.EntityCreature;
+import net.minecraft.entity.effect.EntityLightningBolt;
 import net.minecraft.entity.EntityLivingBase;
 import net.minecraft.entity.SharedMonsterAttributes;
 import net.minecraft.entity.player.EntityPlayer;
@@ -29,6 +31,8 @@ public final class Actor extends EntityCreature {
     private static final int SNEAK = 2;
     private static final int USE = 4;
     private static final int SHOW_NAME = 8;
+    private static final int AIRBORNE = 16;
+    private static final int FROZEN = 32;
 
     public String profileId = "steve";
     public String alias = "";
@@ -44,6 +48,11 @@ public final class Actor extends EntityCreature {
     private int meleeCooldown;
     private boolean moving;
     private double destinationX, destinationY, destinationZ;
+    private double flightX, flightY, flightZ;
+    private int lightningInterval, explosionInterval;
+    private long nextLightning, nextExplosion;
+    private float explosionStrength;
+    private boolean explosionBreaksBlocks;
     private String seenEffects = "";
     private final List<ParticleEffect> particles = new ArrayList<>();
     private boolean hauntHidden;
@@ -59,13 +68,19 @@ public final class Actor extends EntityCreature {
         dataWatcher.addObject(SKIN_HASH, "");
         dataWatcher.addObject(SCALE, 1.0F);
         dataWatcher.addObject(EFFECTS, "");
-        dataWatcher.addObject(VISUAL_FLAGS, (byte) SHOW_NAME);
+        dataWatcher.addObject(VISUAL_FLAGS, (byte) (SHOW_NAME | AIRBORNE));
         dataWatcher.addObject(TITLE, "Steve");
     }
 
     @Override protected boolean isAIEnabled() { return true; }
     @Override protected boolean canDespawn() { return false; }
-    @Override public boolean canBePushed() { return !frozen && !floating && !hidden() && super.canBePushed(); }
+    @Override public boolean canBePushed() { return false; }
+    @Override public void applyEntityCollision(Entity other) {}
+    @Override protected void collideWithNearbyEntities() {}
+
+    @Override public void onStruckByLightning(EntityLightningBolt bolt) {
+        if (!invulnerable) super.onStruckByLightning(bolt);
+    }
     @Override public boolean canBeCollidedWith() { return !hidden() && super.canBeCollidedWith(); }
     @Override public boolean attackEntityFrom(DamageSource source, float amount) {
         return (!invulnerable && !hidden()) && super.attackEntityFrom(source, amount);
@@ -134,6 +149,12 @@ public final class Actor extends EntityCreature {
         if ((floating || mode == Mode.FLOATING) && particles.isEmpty()) {
             setParticle(ParticleEffect.defaults(), false);
         }
+        syncMotion();
+    }
+
+    void syncMotion() {
+        flag(AIRBORNE, airborne());
+        flag(FROZEN, frozen);
     }
 
     static double clamp(double value, double min, double max) {
@@ -254,17 +275,51 @@ public final class Actor extends EntityCreature {
         return null;
     }
 
-    private boolean airborne() { return floating || !gravity || mode == Mode.FLOATING; }
+    private boolean airborne() {
+        return worldObj.isRemote ? flag(AIRBORNE) : floating || !gravity || mode == Mode.FLOATING;
+    }
 
     @Override public void moveEntityWithHeading(float strafe, float forward) {
-        if (frozen || mode == Mode.IDLE && airborne()) {
-            motionX = motionY = motionZ = 0;
-        } else if (airborne()) {
-            moveEntity(motionX, motionY, motionZ);
-            motionX = motionY = motionZ = 0;
-            fallDistance = 0;
-        } else {
+        boolean held = worldObj.isRemote ? flag(FROZEN) : frozen;
+        if (!held && !airborne()) {
             super.moveEntityWithHeading(strafe, forward);
+            return;
+        }
+        if (!held && !worldObj.isRemote && mode != Mode.IDLE) moveEntity(flightX, flightY, flightZ);
+        motionX = motionY = motionZ = 0;
+        fallDistance = 0;
+    }
+
+    void lightning() {
+        worldObj.addWeatherEffect(new EntityLightningBolt(worldObj, posX, posY, posZ));
+    }
+
+    void explode(float strength, boolean breakBlocks) {
+        worldObj.newExplosion(this, posX, posY, posZ, strength, false, breakBlocks);
+    }
+
+    void lightningLoop(int interval) {
+        lightningInterval = interval;
+        nextLightning = worldObj.getTotalWorldTime();
+    }
+
+    void explosionLoop(int interval, float strength, boolean breakBlocks) {
+        explosionInterval = interval;
+        explosionStrength = strength;
+        explosionBreaksBlocks = breakBlocks;
+        nextExplosion = worldObj.getTotalWorldTime();
+    }
+
+    private void tickEffects() {
+        if (hidden() || !isEntityAlive()) return;
+        long now = worldObj.getTotalWorldTime();
+        if (lightningInterval > 0 && now >= nextLightning) {
+            nextLightning = now + lightningInterval;
+            lightning();
+        }
+        if (explosionInterval > 0 && now >= nextExplosion) {
+            nextExplosion = now + explosionInterval;
+            explode(explosionStrength, explosionBreaksBlocks);
         }
     }
 
@@ -283,9 +338,12 @@ public final class Actor extends EntityCreature {
         } else {
             if (ticksExisted % 20 == 0 && particles.removeIf(
                     effect -> effect.expires > 0 && worldObj.getTotalWorldTime() >= effect.expires)) syncParticles();
+            flightX = flightY = flightZ = 0;
             direct();
+            syncMotion();
         }
         super.onLivingUpdate();
+        if (!worldObj.isRemote) tickEffects();
     }
 
     private void direct() {
@@ -376,9 +434,9 @@ public final class Actor extends EntityCreature {
         float speed = running ? 1.55F : 1.0F;
         if (airborne()) {
             double step = Math.min(length, speed * getEntityAttribute(SharedMonsterAttributes.movementSpeed).getAttributeValue());
-            motionX = dx * step / length;
-            motionY = dy * step / length;
-            motionZ = dz * step / length;
+            flightX = dx * step / length;
+            flightY = dy * step / length;
+            flightZ = dz * step / length;
             if (Math.abs(dx) + Math.abs(dz) > 0.01) {
                 rotationYaw = (float) (Math.atan2(dz, dx) * 180 / Math.PI) - 90;
                 if (look.isEmpty() && mode != Mode.FOLLOW && mode != Mode.HOSTILE) rotationYawHead = rotationYaw;
@@ -452,5 +510,6 @@ public final class Actor extends EntityCreature {
         updateSkin(tag.getString("Skin"));
         readParticles(tag.getString("ParticleLayers"));
         syncParticles();
+        syncMotion();
     }
 }
