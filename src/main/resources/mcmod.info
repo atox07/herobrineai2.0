@@ -1,0 +1,12 @@
+[
+  {
+    "modid": "herobrineai",
+    "name": "HerobrineAI Forge",
+    "description": "NPC personalizzabili e regia per Minecraft Forge 1.7.10.",
+    "version": "0.1.0",
+    "mcversion": "1.7.10",
+    "url": "https://github.com/atox07/herobrineai2.0",
+    "authorList": ["atox07"],
+    "credits": "HerobrineAI gameplay reference by jakub1221"
+  }
+]

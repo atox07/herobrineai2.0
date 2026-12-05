@@ -1,0 +1,445 @@
+package io.github.atox07.herobrineai;
+
+import java.util.ArrayList;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+import net.minecraft.entity.EntityCreature;
+import net.minecraft.entity.EntityLivingBase;
+import net.minecraft.entity.SharedMonsterAttributes;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.Item;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.DamageSource;
+import net.minecraft.util.EnumChatFormatting;
+import net.minecraft.world.World;
+import net.minecraft.world.WorldServer;
+
+public final class Actor extends EntityCreature {
+    public enum Mode { MANUAL, AUTONOMOUS, IDLE, FOLLOW, HOSTILE, PASSIVE, FLOATING, SCRIPTED }
+
+    private static final int SKIN_HASH = 20;
+    private static final int SCALE = 21;
+    private static final int EFFECTS = 22;
+    private static final int VISUAL_FLAGS = 23;
+    private static final int TITLE = 24;
+    private static final int HIDDEN = 1;
+    private static final int SNEAK = 2;
+    private static final int USE = 4;
+    private static final int SHOW_NAME = 8;
+
+    public String profileId = "steve";
+    public String alias = "";
+    public String title = "Steve";
+    public String nameColor = "white", chatColor = "white";
+    public Mode mode = Mode.MANUAL;
+    public boolean floating, frozen, invulnerable, gravity = true;
+    private boolean running;
+    public String target = "", look = "";
+    private UUID uniqueTarget;
+    private double damage = 4;
+    private int meleeCooldown;
+    private boolean moving;
+    private double destinationX, destinationY, destinationZ;
+    private String seenEffects = "";
+    private final List<ParticleEffect> particles = new ArrayList<>();
+    private boolean hauntHidden;
+
+    public Actor(World world) {
+        super(world);
+        setSize(0.6F, 1.8F);
+        func_110163_bv();
+    }
+
+    @Override protected void entityInit() {
+        super.entityInit();
+        dataWatcher.addObject(SKIN_HASH, "");
+        dataWatcher.addObject(SCALE, 1.0F);
+        dataWatcher.addObject(EFFECTS, "");
+        dataWatcher.addObject(VISUAL_FLAGS, (byte) SHOW_NAME);
+        dataWatcher.addObject(TITLE, "Steve");
+    }
+
+    @Override protected boolean isAIEnabled() { return true; }
+    @Override protected boolean canDespawn() { return false; }
+    @Override public boolean canBePushed() { return !frozen && !floating && !hidden() && super.canBePushed(); }
+    @Override public boolean canBeCollidedWith() { return !hidden() && super.canBeCollidedWith(); }
+    @Override public boolean attackEntityFrom(DamageSource source, float amount) {
+        return (!invulnerable && !hidden()) && super.attackEntityFrom(source, amount);
+    }
+
+    public String skinHash() { return dataWatcher.getWatchableObjectString(SKIN_HASH); }
+    public String displayTitle() { return dataWatcher.getWatchableObjectString(TITLE); }
+    public float actorScale() { return dataWatcher.getWatchableObjectFloat(SCALE); }
+    public boolean hidden() { return flag(HIDDEN); }
+    public boolean usingItem() { return flag(USE); }
+    public void previewSkin(String hash) {
+        if (worldObj.isRemote) dataWatcher.updateObject(SKIN_HASH, hash);
+    }
+
+    public boolean showsName() { return flag(SHOW_NAME); }
+
+    private boolean flag(int flag) { return (dataWatcher.getWatchableObjectByte(VISUAL_FLAGS) & flag) != 0; }
+
+    private void flag(int flag, boolean value) {
+        int flags = dataWatcher.getWatchableObjectByte(VISUAL_FLAGS);
+        dataWatcher.updateObject(VISUAL_FLAGS, (byte) (value ? flags | flag : flags & ~flag));
+    }
+
+    public void sneak(boolean value) {
+        setSneaking(value);
+        flag(SNEAK, value);
+    }
+
+    public void use(boolean value) { flag(USE, value); }
+
+    public void run(boolean value) {
+        running = value;
+        setSprinting(value);
+    }
+
+    void applyProfile(String id, Fileset.CharacterProfile profile) {
+        profileId = id;
+        title = profile.name == null || profile.name.trim().isEmpty() ? Fileset.title(id) : profile.name;
+        if (title.length() > 64) title = title.substring(0, 64);
+        nameColor = profile.nameColor;
+        chatColor = profile.chatColor;
+        refreshTitle();
+        invulnerable = profile.invulnerable;
+        floating = profile.floating;
+        mode = Mode.valueOf(profile.mode.toUpperCase(Locale.ROOT));
+        flag(SHOW_NAME, profile.showName);
+        scale(profile.scale);
+        getEntityAttribute(SharedMonsterAttributes.maxHealth).setBaseValue(clamp(profile.health, 1, 1024));
+        setHealth(getMaxHealth());
+        getEntityAttribute(SharedMonsterAttributes.movementSpeed).setBaseValue(clamp(profile.speed, 0.02, 1));
+        damage = clamp(profile.damage, 0, 100);
+        updateSkin(profile.skin == null ? id : profile.skin);
+        if (profile.equipment != null) {
+            for (String slot : profile.equipment.keySet()) equip(slot, profile.equipment.get(slot));
+        }
+        if (profile.particles != null) {
+            for (String particle : profile.particles) {
+                ParticleEffect defaults = ParticleEffect.defaults();
+                setParticle(new ParticleEffect(particle, defaults.count, defaults.interval, defaults.radius, defaults.height, 0), true);
+            }
+        }
+        if ((floating || mode == Mode.FLOATING) && particles.isEmpty()) setParticle(ParticleEffect.defaults(), false);
+    }
+
+    static double clamp(double value, double min, double max) {
+        if (Double.isNaN(value) || Double.isInfinite(value)) return min;
+        return Math.max(min, Math.min(max, value));
+    }
+
+    static String color(String name) {
+        if (name != null) {
+            for (EnumChatFormatting format : EnumChatFormatting.values()) {
+                if (format.getFriendlyName().equalsIgnoreCase(name)) return format.toString();
+            }
+        }
+        return EnumChatFormatting.WHITE.toString();
+    }
+
+    void refreshTitle() {
+        dataWatcher.updateObject(TITLE, color(nameColor) + title + EnumChatFormatting.RESET);
+    }
+
+    private String skinId = "steve";
+
+    void refreshSkin() { updateSkin(skinId); }
+
+    void updateSkin(String key) {
+        skinId = key;
+        dataWatcher.updateObject(SKIN_HASH, Fileset.skinHash(key));
+    }
+
+    void scale(double value) {
+        float size = (float) clamp(value, 0.25, 4);
+        dataWatcher.updateObject(SCALE, size);
+        setSize(0.6F * size, 1.8F * size);
+    }
+
+    void equip(String slot, String itemId) {
+        List<String> slots = java.util.Arrays.asList("hand", "boots", "legs", "chest", "head");
+        int index = slots.indexOf(slot);
+        if (index < 0) throw new IllegalArgumentException("Slot: hand, boots, legs, chest, head");
+        Item item = "none".equals(itemId) ? null : (Item) Item.itemRegistry.getObject(itemId);
+        if (item == null && !"none".equals(itemId)) throw new IllegalArgumentException("Unknown item: " + itemId);
+        setCurrentItemOrArmor(index, item == null ? null : new ItemStack(item));
+    }
+
+    public void setParticle(ParticleEffect effect, boolean append) {
+        if (!append) particles.clear();
+        if (effect != null) {
+            Iterator<ParticleEffect> each = particles.iterator();
+            while (each.hasNext()) if (each.next().type.equals(effect.type)) each.remove();
+            if (particles.size() >= 4) throw new IllegalArgumentException("Maximum four particle layers");
+            particles.add(effect);
+        }
+        syncParticles();
+    }
+
+    private void syncParticles() {
+        StringBuilder text = new StringBuilder();
+        for (ParticleEffect effect : particles) {
+            if (text.length() != 0) text.append(';');
+            text.append(effect.serialize());
+        }
+        dataWatcher.updateObject(EFFECTS, text.toString());
+    }
+
+    private void readParticles(String encoded) {
+        particles.clear();
+        if (!encoded.isEmpty()) {
+            for (String record : encoded.split(";")) particles.add(ParticleEffect.parse(record));
+        }
+    }
+
+    void visibility(boolean visible) {
+        if (hidden() == !visible) return;
+        burst();
+        flag(HIDDEN, !visible);
+        setInvisible(!visible);
+        if (!visible) stop();
+    }
+
+    void burst() {
+        if (!(worldObj instanceof WorldServer)) return;
+        ((WorldServer) worldObj).func_147487_a("largesmoke", posX, posY + 0.9, posZ, 12, 0.35, 0.65, 0.35, 0.01);
+        worldObj.playSoundAtEntity(this, "mob.endermen.portal", 0.7F, 0.95F);
+    }
+
+    void stop() {
+        moving = false;
+        target = "";
+        uniqueTarget = null;
+        look = "";
+        hauntHidden = false;
+        getNavigator().clearPathEntity();
+        motionX = motionY = motionZ = 0;
+        mode = Mode.MANUAL;
+    }
+
+    void moveTo(double x, double y, double z) {
+        stop();
+        moving = true;
+        destinationX = x;
+        destinationY = y;
+        destinationZ = z;
+    }
+
+    void pursue(Mode newMode, EntityLivingBase entity) {
+        stop();
+        mode = newMode;
+        uniqueTarget = entity.getUniqueID();
+        target = entity instanceof EntityPlayer ? entity.getCommandSenderName() : "";
+    }
+
+    private EntityLivingBase targetEntity() {
+        if (!target.isEmpty()) return worldObj.getPlayerEntityByName(target);
+        if (uniqueTarget == null) return null;
+        for (Actor actor : DirectorCommand.actors(worldObj)) {
+            if (uniqueTarget.equals(actor.getUniqueID())) return actor;
+        }
+        return null;
+    }
+
+    private boolean airborne() { return floating || !gravity || mode == Mode.FLOATING; }
+
+    @Override public void moveEntityWithHeading(float strafe, float forward) {
+        if (frozen || mode == Mode.IDLE && airborne()) {
+            motionX = motionY = motionZ = 0;
+        } else if (airborne()) {
+            moveEntity(motionX, motionY, motionZ);
+            motionX = motionY = motionZ = 0;
+            fallDistance = 0;
+        } else {
+            super.moveEntityWithHeading(strafe, forward);
+        }
+    }
+
+    @Override public void onLivingUpdate() {
+        if (worldObj.isRemote) {
+            float scale = actorScale();
+            if (Math.abs(width - 0.6F * scale) > 0.001F) setSize(0.6F * scale, 1.8F * scale);
+            String encoded = dataWatcher.getWatchableObjectString(EFFECTS);
+            if (!encoded.equals(seenEffects)) {
+                seenEffects = encoded;
+                readParticles(encoded);
+            }
+            if (!hidden()) for (ParticleEffect effect : particles) {
+                if (ticksExisted % effect.interval == 0) effect.render(this);
+            }
+        } else {
+            if (ticksExisted % 20 == 0 && particles.removeIf(
+                    effect -> effect.expires > 0 && worldObj.getTotalWorldTime() >= effect.expires)) syncParticles();
+            direct();
+        }
+        super.onLivingUpdate();
+    }
+
+    private void direct() {
+        if (meleeCooldown > 0) meleeCooldown--;
+        if (!look.isEmpty()) {
+            EntityLivingBase subject = DirectorCommand.findTarget(worldObj, look);
+            if (subject != null) face(subject);
+        }
+        if (frozen || mode == Mode.IDLE) {
+            getNavigator().clearPathEntity();
+            return;
+        }
+        if (hidden() && !hauntHidden) return;
+        if (moving) {
+            if (travel(destinationX, destinationY, destinationZ, airborne() ? 0.006 : 0.45)) moving = false;
+            return;
+        }
+        if (mode != Mode.FOLLOW && mode != Mode.HOSTILE && mode != Mode.AUTONOMOUS) return;
+        EntityLivingBase subject = targetEntity();
+        if (subject == null && mode == Mode.AUTONOMOUS && uniqueTarget == null) {
+            subject = worldObj.getClosestPlayerToEntity(this, 24);
+        }
+        if (subject == null || subject.isDead) {
+            getNavigator().clearPathEntity();
+            return;
+        }
+        face(subject);
+        if (mode == Mode.AUTONOMOUS) {
+            haunt(subject);
+            return;
+        }
+        if (mode == Mode.FOLLOW) {
+            travel(subject.posX, subject.posY, subject.posZ, 2.5);
+            return;
+        }
+        if (travel(subject.posX, subject.posY, subject.posZ, 1.8) && meleeCooldown == 0) {
+            swingItem();
+            subject.attackEntityFrom(DamageSource.causeMobDamage(this), (float) damage);
+            meleeCooldown = 20;
+        }
+    }
+
+    private void haunt(EntityLivingBase subject) {
+        if (ticksExisted % 100 != 0) return;
+        if (!hidden() && getDistanceSqToEntity(subject) < 16) {
+            visibilityForHaunt(false);
+            return;
+        }
+        if (!hidden() && getDistanceSqToEntity(subject) < 144) {
+            worldObj.playSoundAtEntity(this, "ambient.cave.cave", 0.45F, 0.8F);
+            return;
+        }
+        double angle = Math.toRadians(subject.rotationYaw + 160 + rand.nextInt(40));
+        double x = subject.posX - Math.sin(angle) * 7;
+        double z = subject.posZ + Math.cos(angle) * 7;
+        for (int offset = 2; offset >= -4; offset--) {
+            int y = net.minecraft.util.MathHelper.floor_double(subject.posY) + offset;
+            int blockX = net.minecraft.util.MathHelper.floor_double(x);
+            int blockZ = net.minecraft.util.MathHelper.floor_double(z);
+            if (worldObj.getBlock(blockX, y - 1, blockZ).getMaterial().blocksMovement()
+                    && worldObj.isAirBlock(blockX, y, blockZ) && worldObj.isAirBlock(blockX, y + 1, blockZ)) {
+                setPositionAndUpdate(x, y, z);
+                visibilityForHaunt(true);
+                return;
+            }
+        }
+    }
+
+    private void visibilityForHaunt(boolean visible) {
+        burst();
+        flag(HIDDEN, !visible);
+        setInvisible(!visible);
+        hauntHidden = !visible;
+    }
+
+    private void face(EntityLivingBase entity) {
+        getLookHelper().setLookPositionWithEntity(entity, 40, 35);
+        if (airborne() || frozen) rotationYaw = rotationYawHead;
+    }
+
+    private boolean travel(double x, double y, double z, double distance) {
+        double dx = x - posX, dy = y - posY, dz = z - posZ;
+        double length = Math.sqrt(dx * dx + dy * dy + dz * dz);
+        if (length <= distance) {
+            getNavigator().clearPathEntity();
+            return true;
+        }
+        float speed = running ? 1.55F : 1.0F;
+        if (airborne()) {
+            double step = Math.min(length, speed * getEntityAttribute(SharedMonsterAttributes.movementSpeed).getAttributeValue());
+            motionX = dx * step / length;
+            motionY = dy * step / length;
+            motionZ = dz * step / length;
+            if (Math.abs(dx) + Math.abs(dz) > 0.01) {
+                rotationYaw = (float) (Math.atan2(dz, dx) * 180 / Math.PI) - 90;
+                if (look.isEmpty() && mode != Mode.FOLLOW && mode != Mode.HOSTILE) rotationYawHead = rotationYaw;
+            }
+        } else if (ticksExisted % 10 == 0) {
+            getNavigator().tryMoveToXYZ(x, y, z, speed);
+        }
+        return false;
+    }
+
+    @Override public void writeEntityToNBT(NBTTagCompound tag) {
+        super.writeEntityToNBT(tag);
+        tag.setString("Profile", profileId);
+        tag.setString("Skin", skinId);
+        tag.setString("Alias", alias);
+        tag.setString("Title", title);
+        tag.setString("NameColor", nameColor == null ? "white" : nameColor);
+        tag.setString("ChatColor", chatColor == null ? "white" : chatColor);
+        tag.setString("Mode", mode.name());
+        tag.setString("Target", target);
+        tag.setString("Look", look);
+        if (uniqueTarget != null) tag.setString("TargetUUID", uniqueTarget.toString());
+        tag.setBoolean("Floating", floating);
+        tag.setBoolean("Gravity", gravity);
+        tag.setBoolean("Frozen", frozen);
+        tag.setBoolean("InvulnerableActor", invulnerable);
+        tag.setBoolean("Running", running);
+        tag.setBoolean("HauntHidden", hauntHidden);
+        tag.setBoolean("Moving", moving);
+        tag.setDouble("DestinationX", destinationX);
+        tag.setDouble("DestinationY", destinationY);
+        tag.setDouble("DestinationZ", destinationZ);
+        tag.setDouble("Damage", damage);
+        tag.setFloat("Scale", actorScale());
+        tag.setByte("VisualFlags", dataWatcher.getWatchableObjectByte(VISUAL_FLAGS));
+        tag.setString("ParticleLayers", dataWatcher.getWatchableObjectString(EFFECTS));
+    }
+
+    @Override public void readEntityFromNBT(NBTTagCompound tag) {
+        super.readEntityFromNBT(tag);
+        if (!tag.hasKey("Profile")) return;
+        profileId = tag.getString("Profile");
+        alias = tag.getString("Alias");
+        title = tag.getString("Title");
+        nameColor = tag.getString("NameColor");
+        chatColor = tag.getString("ChatColor");
+        mode = Mode.valueOf(tag.getString("Mode"));
+        target = tag.getString("Target");
+        look = tag.getString("Look");
+        if (tag.hasKey("TargetUUID")) uniqueTarget = UUID.fromString(tag.getString("TargetUUID"));
+        floating = tag.getBoolean("Floating");
+        gravity = tag.getBoolean("Gravity");
+        frozen = tag.getBoolean("Frozen");
+        invulnerable = tag.getBoolean("InvulnerableActor");
+        hauntHidden = tag.getBoolean("HauntHidden");
+        moving = tag.getBoolean("Moving");
+        destinationX = tag.getDouble("DestinationX");
+        destinationY = tag.getDouble("DestinationY");
+        destinationZ = tag.getDouble("DestinationZ");
+        damage = tag.getDouble("Damage");
+        dataWatcher.updateObject(VISUAL_FLAGS, tag.getByte("VisualFlags"));
+        setInvisible(hidden());
+        setSneaking(flag(SNEAK));
+        run(tag.getBoolean("Running"));
+        refreshTitle();
+        scale(tag.getFloat("Scale"));
+        updateSkin(tag.getString("Skin"));
+        readParticles(tag.getString("ParticleLayers"));
+        syncParticles();
+    }
+}
