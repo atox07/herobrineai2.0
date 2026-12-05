@@ -64,12 +64,14 @@ Usa `/hb haunting on` nella dimensione che vuoi infestare. La modalità rimane a
 
 | Comando | Effetto |
 | --- | --- |
-| `/hb haunting on` | Attiva gli eventi casuali nella dimensione corrente. |
-| `/hb haunting on 10 25` | Attiva la modalità con un tiro casuale ogni 10–25 secondi di gioco. L'intervallo iniziale è 45–120 secondi. |
-| `/hb haunting status` | Mostra lo stato e l'intervallo selezionato. |
+| `/hb haunting on` | Attiva o ripristina il ritmo naturale nella dimensione corrente. |
+| `/hb haunting on 10 25` | Attiva la modalità con un tiro casuale ogni 10–25 secondi di gioco. |
+| `/hb haunting status` | Mostra lo stato e il ritmo selezionato. |
 | `/hb haunting off` | Ferma i nuovi eventi e chiude l'incontro in corso. |
 
-Il tiro seleziona un giocatore nella dimensione e può far apparire Herobrine, mandare suoni di Ghast, Wither o porte, spezzare una torcia vicina, oppure generare un lupo ostile o un pipistrello. Il tiro può anche finire senza un evento. Gli incontri visivi possono combinare apparizioni, suoni e animali. Herobrine svanisce col fumo e l'apparizione automatica è temporanea. Gli animali già generati restano nel mondo.
+Nel ritmo naturale l'attesa normale va da un quarto di giornata al 90% di una giornata di Minecraft. Il 30% delle attese dura da uno a due giorni di gioco. Dopo ogni incontro c'è anche il 20% di possibilità che il successivo inizi dopo appena 20–60 secondi di gioco. L'attesa viene salvata insieme al mondo e si basa sui tick trascorsi, quindi dormire o cambiare l'ora a comando non la fa scattare in anticipo. Le dimensioni aggiornate dalla v0.2.0 che usavano i 45–120 secondi standard passano al ritmo naturale. Gli altri intervalli personalizzati vengono mantenuti.
+
+Ogni incontro seleziona un giocatore nella dimensione e può far apparire Herobrine, mandare suoni di Ghast, Wither o porte, spezzare una torcia vicina, oppure generare un lupo ostile o un pipistrello. Con un intervallo in secondi, il tiro può anche finire senza un evento. Gli incontri visivi possono combinare apparizioni, suoni e animali. Herobrine svanisce col fumo e l'apparizione automatica è temporanea. Gli animali già generati restano nel mondo.
 
 In `HerobrineAI/config.json`, controlla i singoli effetti con `hauntTorches`, `hauntWolves`, `hauntBats`, `hauntLightning` (fulmini reali a distanza, disattivati inizialmente) e `hauntTorchRadius` (5 blocchi di default). Puoi aggiungere le chiavi ai file delle versioni precedenti e applicarle con `/hb reload`. La rottura delle torce rispetta la protezione spawn e gli eventi Forge di rottura. Lupi e pipistrelli rispettano `doMobSpawning` e i lupi sono esclusi in Pacifica.
 

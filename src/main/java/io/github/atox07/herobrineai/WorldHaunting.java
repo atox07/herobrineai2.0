@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.UUID;
 import net.minecraft.command.CommandException;
 import net.minecraft.command.ICommandSender;
@@ -37,6 +38,7 @@ import org.apache.logging.log4j.Logger;
 public final class WorldHaunting {
     private static final Logger LOG = LogManager.getLogger("HerobrineAI");
     private static final String DATA = "HerobrineAIHaunting";
+    private static final int DAY_TICKS = 24000;
     private static final String EVENT_MOB = "HerobrineAIHauntMob";
     private static final String[] SOUNDS = {
         "mob.ghast.scream", "mob.wither.death", "mob.wither.hurt", "mob.bat.hurt",
@@ -47,6 +49,8 @@ public final class WorldHaunting {
 
     public static final class Settings extends WorldSavedData {
         boolean enabled;
+        boolean natural = true;
+        long nextTick = -1;
         int minSeconds = 45;
         int maxSeconds = 120;
 
@@ -56,10 +60,14 @@ public final class WorldHaunting {
             enabled = nbt.getBoolean("Enabled");
             if (nbt.hasKey("MinSeconds")) minSeconds = MathHelper.clamp_int(nbt.getInteger("MinSeconds"), 5, 7200);
             if (nbt.hasKey("MaxSeconds")) maxSeconds = MathHelper.clamp_int(nbt.getInteger("MaxSeconds"), minSeconds, 7200);
+            natural = nbt.hasKey("Natural") ? nbt.getBoolean("Natural") : minSeconds == 45 && maxSeconds == 120;
+            if (nbt.hasKey("NextTick")) nextTick = nbt.getLong("NextTick");
         }
 
         @Override public void writeToNBT(NBTTagCompound nbt) {
             nbt.setBoolean("Enabled", enabled);
+            nbt.setBoolean("Natural", natural);
+            nbt.setLong("NextTick", nextTick);
             nbt.setInteger("MinSeconds", minSeconds);
             nbt.setInteger("MaxSeconds", maxSeconds);
         }
@@ -67,7 +75,7 @@ public final class WorldHaunting {
 
     private static final class State {
         final Settings settings;
-        long nextTick = -1;
+        long retryTick;
         Encounter encounter;
 
         State(Settings settings) { this.settings = settings; }
@@ -75,7 +83,7 @@ public final class WorldHaunting {
         void cancel() {
             if (encounter != null) encounter.dismiss();
             encounter = null;
-            nextTick = -1;
+            retryTick = 0;
         }
     }
 
@@ -98,26 +106,31 @@ public final class WorldHaunting {
         if (!(sender.getEntityWorld() instanceof WorldServer)) throw new CommandException("Haunting requires a server world.");
         State state = state((WorldServer) sender.getEntityWorld());
         String action = args.length == 1 ? "status" : args[1].toLowerCase(java.util.Locale.ROOT);
+        Settings settings = state.settings;
         if (action.equals("on") && (args.length == 2 || args.length == 4)) {
-            if (args.length == 4) {
-                int min = DirectorCommand.integer(args[2], 5, 7200);
-                int max = DirectorCommand.integer(args[3], min, 7200);
-                state.settings.minSeconds = min;
-                state.settings.maxSeconds = max;
+            boolean natural = args.length == 2;
+            int min = natural ? settings.minSeconds : DirectorCommand.integer(args[2], 5, 7200);
+            int max = natural ? settings.maxSeconds : DirectorCommand.integer(args[3], min, 7200);
+            if (!settings.enabled || settings.natural != natural || settings.minSeconds != min || settings.maxSeconds != max) {
+                state.cancel();
+                settings.enabled = true;
+                settings.natural = natural;
+                settings.minSeconds = min;
+                settings.maxSeconds = max;
+                schedule((WorldServer) sender.getEntityWorld(), settings, sender.getEntityWorld().getTotalWorldTime(), false);
             }
-            state.cancel();
-            state.settings.enabled = true;
-            state.settings.markDirty();
         } else if (action.equals("off") && args.length == 2) {
             state.cancel();
-            state.settings.enabled = false;
-            state.settings.markDirty();
+            settings.enabled = false;
+            settings.nextTick = -1;
+            settings.markDirty();
         } else if (!action.equals("status") || args.length > 2) {
             throw new WrongUsageException("/hb haunting on [minSeconds maxSeconds] | off | status");
         }
-        DirectorCommand.send(sender, "Haunting " + (state.settings.enabled ? "ON" : "OFF")
-                + " in dimension " + sender.getEntityWorld().provider.dimensionId + " ("
-                + state.settings.minSeconds + "–" + state.settings.maxSeconds + " seconds between rolls).");
+        String interval = settings.natural ? "natural timing"
+                : settings.minSeconds + "–" + settings.maxSeconds + " seconds between rolls";
+        DirectorCommand.send(sender, "Haunting " + (settings.enabled ? "ON" : "OFF")
+                + " in dimension " + sender.getEntityWorld().provider.dimensionId + " (" + interval + ").");
     }
 
     @SubscribeEvent public void onUnload(WorldEvent.Unload event) {
@@ -138,16 +151,16 @@ public final class WorldHaunting {
         if (!state.settings.enabled) return;
         long now = world.getTotalWorldTime();
         if (state.encounter != null && !state.encounter.tick(world, now)) state.encounter = null;
-        if (state.nextTick < 0) schedule(world, state, now);
-        if (now < state.nextTick || state.encounter != null) return;
+        if (state.settings.nextTick < 0) schedule(world, state.settings, now, false);
+        if (now < state.settings.nextTick || now < state.retryTick || state.encounter != null) return;
         EntityPlayerMP target = target(world);
         if (target == null) {
-            state.nextTick = now + 100;
+            state.retryTick = now + 100;
             return;
         }
-        schedule(world, state, now);
-        // At the original default ShowRate of 2 the find roll succeeds 63% of the time.
-        if (world.rand.nextInt(100) >= 63) return;
+        schedule(world, state.settings, now, true);
+        // Custom intervals retain the original plugin's 63% roll.
+        if (!state.settings.natural && world.rand.nextInt(100) >= 63) return;
         List<Event> events = new ArrayList<>();
         events.add(Event.APPARITION);
         events.add(Event.SOUNDS);
@@ -158,10 +171,19 @@ public final class WorldHaunting {
         state.encounter = new Encounter(target, events.get(world.rand.nextInt(events.size())), now);
     }
 
-    private static void schedule(WorldServer world, State state, long now) {
-        int min = state.settings.minSeconds;
-        int max = state.settings.maxSeconds;
-        state.nextTick = now + 20L * (min + world.rand.nextInt(max - min + 1));
+    private static void schedule(WorldServer world, Settings settings, long now, boolean afterEncounter) {
+        Random random = world.rand;
+        long delay = settings.natural ? naturalDelay(random, afterEncounter)
+                : 20L * (settings.minSeconds + random.nextInt(settings.maxSeconds - settings.minSeconds + 1));
+        settings.nextTick = now + delay;
+        settings.markDirty();
+    }
+
+    static int naturalDelay(Random random, boolean afterEncounter) {
+        int roll = random.nextInt(100);
+        if (afterEncounter && roll < 20) return 400 + random.nextInt(801);
+        if (roll >= 70) return DAY_TICKS + random.nextInt(DAY_TICKS + 1);
+        return 6000 + random.nextInt(15601);
     }
 
     private static EntityPlayerMP target(WorldServer world) {
