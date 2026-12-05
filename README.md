@@ -58,6 +58,21 @@ Un file `characters/guardiano.json` può personalizzare il personaggio. Le modif
 
 Da F7, le frecce scorrono skin, NPC e sequenze. Il campo del pannello **Personaggi** accetta una battuta per **Parla**, le coordinate per **Muovi** e **Teletrasp.**, un bersaglio per **Attacca** o i parametri delle particelle per **Applica**. Con il campo vuoto, **Applica** usa la particella indicata sotto l'anteprima.
 
+## Infestazioni automatiche
+
+Usa `/hb haunting on` nella dimensione che vuoi infestare. La modalità rimane attiva anche dopo il riavvio del mondo. Non serve generare Herobrine a mano. Il comando richiede i permessi di regia.
+
+| Comando | Effetto |
+| --- | --- |
+| `/hb haunting on` | Attiva gli eventi casuali nella dimensione corrente. |
+| `/hb haunting on 10 25` | Attiva la modalità con un tiro casuale ogni 10–25 secondi di gioco. L'intervallo iniziale è 45–120 secondi. |
+| `/hb haunting status` | Mostra lo stato e l'intervallo selezionato. |
+| `/hb haunting off` | Ferma i nuovi eventi e chiude l'incontro in corso. |
+
+Il tiro seleziona un giocatore nella dimensione e può far apparire Herobrine, mandare suoni di Ghast, Wither o porte, spezzare una torcia vicina, oppure generare un lupo ostile o un pipistrello. Il tiro può anche finire senza un evento. Gli incontri visivi possono combinare apparizioni, suoni e animali. Herobrine svanisce col fumo e l'apparizione automatica è temporanea. Gli animali già generati restano nel mondo.
+
+In `HerobrineAI/config.json`, controlla i singoli effetti con `hauntTorches`, `hauntWolves`, `hauntBats`, `hauntLightning` (fulmini reali a distanza, disattivati inizialmente) e `hauntTorchRadius` (5 blocchi di default). Puoi aggiungere le chiavi ai file delle versioni precedenti e applicarle con `/hb reload`. La rottura delle torce rispetta la protezione spawn e gli eventi Forge di rottura. Lupi e pipistrelli rispettano `doMobSpawning` e i lupi sono esclusi in Pacifica.
+
 ## Scene e dialoghi
 
 Le sequenze usano tick di gioco. Dal pannello **Sequenze** puoi accodare eventi e avviare, mettere in pausa, riprendere, ripetere o fermare la riproduzione. I file JSON consentono di modificare o riordinare gli eventi esistenti.
@@ -83,4 +98,4 @@ Riferimento comportamentale: [HerobrineAI di jakub1221](https://github.com/jakub
 
 `/hb-ai` è un alias di `/hb`. Le forme storiche di `attack`, `haunt`, `position`, `cancel`, `allworlds`, `reload` e gli otto eventi mirati sono disponibili. Le strutture sono ricostruzioni originali a blocchi vanilla. `graveyard` crea un cimitero nella dimensione corrente e `allworlds` elenca gli attori caricati per dimensione. `curse` applica una raffica di effetti, senza il timer di veleno ricorrente del plugin.
 
-La modalità autonoma riprende la parte di infestazione con apparizioni, suoni e sparizioni. Restano fuori il ciclo globale degli eventi casuali, la dimensione cimitero con ritorno automatico, i totem, le tabelle YAML originali, le integrazioni di protezione Bukkit, gli artefatti speciali, e gli eventi autonomi con libri, cartelli, animali o distruzione delle torce. La GUI permette di aggiungere eventi, mentre la modifica e la rimozione dei singoli eventi si fanno via JSON. Le azioni vanilla come sparare con l'arco o consumare cibo possono essere coordinate con comandi di scena, mentre il comando `use` imposta la posa di utilizzo.
+La modalità autonoma riprende la parte di infestazione con apparizioni, suoni e sparizioni. Con la modalità per dimensione tornano il tiro casuale del plugin, le raffiche di suoni, gli animali e la rottura delle torce. Restano fuori la dimensione cimitero con ritorno automatico, i totem, le tabelle YAML originali, le integrazioni Bukkit, gli artefatti speciali, e gli eventi autonomi con libri, cartelli o strutture. La GUI permette di aggiungere eventi, mentre la modifica e la rimozione dei singoli eventi si fanno via JSON. Le azioni vanilla come sparare con l'arco o consumare cibo possono essere coordinate con comandi di scena, mentre il comando `use` imposta la posa di utilizzo.

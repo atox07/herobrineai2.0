@@ -34,6 +34,7 @@ public final class DirectorCommand extends CommandBase {
         "mode <actor> <manual|autonomous|idle|follow|hostile|passive|floating|scripted> [target]",
         "lookat|follow|attack|haunt <actor> <player|actor>",
         "attack|haunt <player> (legacy Herobrine)",
+        "haunting on [minSeconds maxSeconds] | off | status",
         "burn|curse|heads|bury|cave|pyramid|temple|graveyard <player>",
         "stop|swing|vanish|appear|lightning <actor>",
         "teleport|move <actor> <x> <y> <z> (supports ~)",
@@ -50,7 +51,7 @@ public final class DirectorCommand extends CommandBase {
 
     private static final List<String> ACTIONS = Arrays.asList("help", "catalog", "spawn", "list",
             "skins", "reload", "remove", "removeall", "float", "gravity", "freeze", "lookat",
-            "follow", "attack", "haunt", "stop", "teleport", "move", "say", "tell", "particle",
+            "follow", "attack", "haunt", "haunting", "stop", "teleport", "move", "say", "tell", "particle",
             "vanish", "appear", "lightning", "explode", "invulnerable", "mode", "rotate", "sneak",
             "run", "use", "swing", "equip", "position", "allworlds", "cancel", "scene", "dialogue");
 
@@ -167,6 +168,9 @@ public final class DirectorCommand extends CommandBase {
                 for (Actor actor : actors(world)) actor.stop();
                 HerobrineAI.TIMELINES.cancel(sender);
                 send(sender, "Stopped movement and active sequences.");
+                return;
+            case "haunting":
+                HerobrineAI.HAUNTING.command(sender, args);
                 return;
             case "scene":
             case "dialogue":
@@ -476,6 +480,8 @@ public final class DirectorCommand extends CommandBase {
             if (action.equals("spawn")) {
                 options.addAll(Fileset.catalog().keySet());
                 for (String id : Fileset.names("characters", ".json")) if (!options.contains(id)) options.add(id);
+            } else if (action.equals("haunting")) {
+                options.addAll(Arrays.asList("on", "off", "status"));
             } else if (action.equals("scene") || action.equals("dialogue")) {
                 options.addAll(Arrays.asList("list", "add", "clear", "play", "pause", "resume", "repeat", "stop"));
                 if (action.equals("scene")) options.addAll(Arrays.asList("trigger", "disarm"));

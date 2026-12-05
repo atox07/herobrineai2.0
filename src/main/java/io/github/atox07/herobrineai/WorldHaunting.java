@@ -1,0 +1,351 @@
+package io.github.atox07.herobrineai;
+
+import com.mojang.authlib.GameProfile;
+import cpw.mods.fml.common.eventhandler.SubscribeEvent;
+import cpw.mods.fml.common.gameevent.TickEvent;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.IdentityHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import net.minecraft.command.CommandException;
+import net.minecraft.command.ICommandSender;
+import net.minecraft.command.WrongUsageException;
+import net.minecraft.entity.EntityLiving;
+import net.minecraft.entity.effect.EntityLightningBolt;
+import net.minecraft.entity.passive.EntityBat;
+import net.minecraft.entity.passive.EntityWolf;
+import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.init.Blocks;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.play.server.S29PacketSoundEffect;
+import net.minecraft.util.ChunkCoordinates;
+import net.minecraft.util.MathHelper;
+import net.minecraft.world.EnumDifficulty;
+import net.minecraft.world.WorldServer;
+import net.minecraft.world.WorldSavedData;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.event.world.BlockEvent;
+import net.minecraftforge.event.world.WorldEvent;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
+public final class WorldHaunting {
+    private static final Logger LOG = LogManager.getLogger("HerobrineAI");
+    private static final String DATA = "HerobrineAIHaunting";
+    private static final String EVENT_MOB = "HerobrineAIHauntMob";
+    private static final String[] SOUNDS = {
+        "mob.ghast.scream", "mob.wither.death", "mob.wither.hurt", "mob.bat.hurt",
+        "game.player.hurt", "random.door_open", "random.door_close", "ambient.cave.cave"
+    };
+
+    private enum Event { APPARITION, SOUNDS, TORCH, WOLF, BATS }
+
+    public static final class Settings extends WorldSavedData {
+        boolean enabled;
+        int minSeconds = 45;
+        int maxSeconds = 120;
+
+        public Settings(String name) { super(name); }
+
+        @Override public void readFromNBT(NBTTagCompound nbt) {
+            enabled = nbt.getBoolean("Enabled");
+            if (nbt.hasKey("MinSeconds")) minSeconds = MathHelper.clamp_int(nbt.getInteger("MinSeconds"), 5, 7200);
+            if (nbt.hasKey("MaxSeconds")) maxSeconds = MathHelper.clamp_int(nbt.getInteger("MaxSeconds"), minSeconds, 7200);
+        }
+
+        @Override public void writeToNBT(NBTTagCompound nbt) {
+            nbt.setBoolean("Enabled", enabled);
+            nbt.setInteger("MinSeconds", minSeconds);
+            nbt.setInteger("MaxSeconds", maxSeconds);
+        }
+    }
+
+    private static final class State {
+        final Settings settings;
+        long nextTick = -1;
+        Encounter encounter;
+
+        State(Settings settings) { this.settings = settings; }
+
+        void cancel() {
+            if (encounter != null) encounter.dismiss();
+            encounter = null;
+            nextTick = -1;
+        }
+    }
+
+    private final Map<WorldServer, State> worlds = new IdentityHashMap<>();
+
+    private State state(WorldServer world) {
+        State existing = worlds.get(world);
+        if (existing != null) return existing;
+        Settings settings = (Settings) world.perWorldStorage.loadData(Settings.class, DATA);
+        if (settings == null) {
+            settings = new Settings(DATA);
+            world.perWorldStorage.setData(DATA, settings);
+        }
+        State state = new State(settings);
+        worlds.put(world, state);
+        return state;
+    }
+
+    void command(ICommandSender sender, String[] args) {
+        if (!(sender.getEntityWorld() instanceof WorldServer)) throw new CommandException("Haunting requires a server world.");
+        State state = state((WorldServer) sender.getEntityWorld());
+        String action = args.length == 1 ? "status" : args[1].toLowerCase(java.util.Locale.ROOT);
+        if (action.equals("on") && (args.length == 2 || args.length == 4)) {
+            if (args.length == 4) {
+                int min = DirectorCommand.integer(args[2], 5, 7200);
+                int max = DirectorCommand.integer(args[3], min, 7200);
+                state.settings.minSeconds = min;
+                state.settings.maxSeconds = max;
+            }
+            state.cancel();
+            state.settings.enabled = true;
+            state.settings.markDirty();
+        } else if (action.equals("off") && args.length == 2) {
+            state.cancel();
+            state.settings.enabled = false;
+            state.settings.markDirty();
+        } else if (!action.equals("status") || args.length > 2) {
+            throw new WrongUsageException("/hb haunting on [minSeconds maxSeconds] | off | status");
+        }
+        DirectorCommand.send(sender, "Haunting " + (state.settings.enabled ? "ON" : "OFF")
+                + " in dimension " + sender.getEntityWorld().provider.dimensionId + " ("
+                + state.settings.minSeconds + "–" + state.settings.maxSeconds + " seconds between rolls).");
+    }
+
+    @SubscribeEvent public void onUnload(WorldEvent.Unload event) {
+        if (event.world.isRemote) return;
+        State previous = worlds.remove(event.world);
+        if (previous != null) previous.cancel();
+    }
+
+    void clear() {
+        for (State state : worlds.values()) state.cancel();
+        worlds.clear();
+    }
+
+    @SubscribeEvent public void tick(TickEvent.WorldTickEvent event) {
+        if (event.phase != TickEvent.Phase.END || !(event.world instanceof WorldServer)) return;
+        WorldServer world = (WorldServer) event.world;
+        State state = state(world);
+        if (!state.settings.enabled) return;
+        long now = world.getTotalWorldTime();
+        if (state.encounter != null && !state.encounter.tick(world, now)) state.encounter = null;
+        if (state.nextTick < 0) schedule(world, state, now);
+        if (now < state.nextTick || state.encounter != null) return;
+        EntityPlayerMP target = target(world);
+        if (target == null) {
+            state.nextTick = now + 100;
+            return;
+        }
+        schedule(world, state, now);
+        // At the original default ShowRate of 2 the find roll succeeds 63% of the time.
+        if (world.rand.nextInt(100) >= 63) return;
+        List<Event> events = new ArrayList<>();
+        events.add(Event.APPARITION);
+        events.add(Event.SOUNDS);
+        Fileset.Config config = Fileset.config();
+        if (config.hauntTorches) events.add(Event.TORCH);
+        if (config.hauntWolves && allowsAnimals(world) && world.difficultySetting != EnumDifficulty.PEACEFUL) events.add(Event.WOLF);
+        if (config.hauntBats && allowsAnimals(world)) events.add(Event.BATS);
+        state.encounter = new Encounter(target, events.get(world.rand.nextInt(events.size())), now);
+    }
+
+    private static void schedule(WorldServer world, State state, long now) {
+        int min = state.settings.minSeconds;
+        int max = state.settings.maxSeconds;
+        state.nextTick = now + 20L * (min + world.rand.nextInt(max - min + 1));
+    }
+
+    private static EntityPlayerMP target(WorldServer world) {
+        List<EntityPlayerMP> players = new ArrayList<>();
+        for (Object candidate : world.playerEntities) {
+            if (candidate instanceof EntityPlayerMP && !(candidate instanceof FakePlayer)
+                    && ((EntityPlayerMP) candidate).isEntityAlive()) players.add((EntityPlayerMP) candidate);
+        }
+        return players.isEmpty() ? null : players.get(world.rand.nextInt(players.size()));
+    }
+
+    private static final class Encounter {
+        final EntityPlayerMP player;
+        final Event event;
+        long nextBeat;
+        int beat, wolves, bats;
+        Actor apparition;
+
+        Encounter(EntityPlayerMP player, Event event, long now) {
+            this.player = player;
+            this.event = event;
+            nextBeat = now;
+            LOG.debug("Starting {} encounter near {}", event, player.getCommandSenderName());
+        }
+
+        boolean tick(WorldServer world, long now) {
+            if (!player.isEntityAlive() || player.worldObj != world
+                    || !world.playerEntities.contains(player)) {
+                dismiss();
+                return false;
+            }
+            if (apparition != null && (apparition.isDead || apparition.getDistanceSqToEntity(player) < 25)) dismiss();
+            if (now < nextBeat) return true;
+            switch (event) {
+                case APPARITION:
+                    if (beat % 2 == 0) {
+                        apparition = show(world, player);
+                    } else dismiss();
+                    sound(world, player);
+                    faunaRoll(world);
+                    if (beat == 0 && Fileset.config().hauntLightning && world.rand.nextInt(100) < 24) lightning(world, player);
+                    break;
+                case SOUNDS: sound(world, player); break;
+                case TORCH:
+                    if (Fileset.config().hauntTorches && breakTorch(world, player)) sound(world, player);
+                    return false;
+                case WOLF:
+                    if (Fileset.config().hauntWolves && wolf(world, player)) sound(world, player);
+                    return false;
+                case BATS:
+                    if (Fileset.config().hauntBats && bat(world, player)) sound(world, player);
+                    return false;
+                default: return false;
+            }
+            nextBeat = now + (event == Event.APPARITION ? 35 : 30);
+            if (++beat < 6) return true;
+            dismiss();
+            return false;
+        }
+
+        private void faunaRoll(WorldServer world) {
+            int roll = world.rand.nextInt(100);
+            if (roll >= 70 && roll < 80 && bats < 2 && Fileset.config().hauntBats && bat(world, player)) bats++;
+            if (roll >= 80 && roll < 90 && wolves < 1 && Fileset.config().hauntWolves && wolf(world, player)) wolves++;
+        }
+
+        void dismiss() {
+            if (apparition == null) return;
+            if (!apparition.isDead) {
+                apparition.burst();
+                apparition.setDead();
+            }
+            apparition = null;
+        }
+    }
+
+    private static void sound(WorldServer world, EntityPlayerMP player) {
+        String sound = SOUNDS[world.rand.nextInt(SOUNDS.length)];
+        player.playerNetServerHandler.sendPacket(new S29PacketSoundEffect(
+                sound, player.posX, player.posY, player.posZ, 0.75F, 0.75F));
+    }
+
+    private static Actor show(WorldServer world, EntityPlayerMP player) {
+        ChunkCoordinates position = nearbyGround(world, player, 7, 16);
+        if (position == null) return null;
+        Actor actor = new Actor(world);
+        try {
+            actor.applyProfile("herobrine", Fileset.profile("herobrine"));
+            actor.prepareSpawn(false);
+        } catch (IOException | RuntimeException error) {
+            LOG.warn("Cannot load Herobrine's apparition profile.", error);
+            return null;
+        }
+        actor.ephemeral = true;
+        actor.stop();
+        actor.frozen = true;
+        actor.invulnerable = true;
+        actor.look = player.getCommandSenderName();
+        double x = position.posX + 0.5;
+        double z = position.posZ + 0.5;
+        float yaw = (float) Math.toDegrees(Math.atan2(player.posZ - z, player.posX - x)) - 90;
+        actor.setLocationAndAngles(x, position.posY, z, yaw, 0);
+        actor.rotationYawHead = actor.renderYawOffset = yaw;
+        if (!world.spawnEntityInWorld(actor)) return null;
+        actor.burst();
+        return actor;
+    }
+
+    private static boolean breakTorch(WorldServer world, EntityPlayerMP player) {
+        int radius = MathHelper.clamp_int(Fileset.config().hauntTorchRadius, 1, 8);
+        int x = MathHelper.floor_double(player.posX);
+        int y = MathHelper.floor_double(player.posY);
+        int z = MathHelper.floor_double(player.posZ);
+        UUID fakeId = UUID.nameUUIDFromBytes((DATA + ":" + world.provider.dimensionId).getBytes(StandardCharsets.UTF_8));
+        FakePlayer phantom = FakePlayerFactory.get(world, new GameProfile(fakeId, "[HerobrineAI]"));
+        for (int dy = -radius; dy <= radius; dy++) {
+            for (int dx = -radius; dx <= radius; dx++) for (int dz = -radius; dz <= radius; dz++) {
+                int px = x + dx, py = y + dy, pz = z + dz;
+                if (!world.blockExists(px, py, pz) || world.getBlock(px, py, pz) != Blocks.torch
+                        || !world.canMineBlock(phantom, px, py, pz)) continue;
+                if (MinecraftForge.EVENT_BUS.post(new BlockEvent.BreakEvent(px, py, pz, world, Blocks.torch,
+                        world.getBlockMetadata(px, py, pz), phantom))) continue;
+                return world.func_147480_a(px, py, pz, true);
+            }
+        }
+        return false;
+    }
+
+    private static boolean allowsAnimals(WorldServer world) {
+        return world.getGameRules().getGameRuleBooleanValue("doMobSpawning");
+    }
+
+    private static boolean wolf(WorldServer world, EntityPlayerMP player) {
+        if (!allowsAnimals(world) || world.difficultySetting == EnumDifficulty.PEACEFUL
+                || nearbyMobs(world, player, EntityWolf.class) >= 1) return false;
+        ChunkCoordinates position = nearbyGround(world, player, 5, 9);
+        if (position == null) return false;
+        EntityWolf wolf = new EntityWolf(world);
+        wolf.setAngry(true);
+        wolf.setAttackTarget(player);
+        return spawnMob(world, wolf, position, 0);
+    }
+
+    private static boolean bat(WorldServer world, EntityPlayerMP player) {
+        if (!allowsAnimals(world) || nearbyMobs(world, player, EntityBat.class) >= 2) return false;
+        ChunkCoordinates position = nearbyGround(world, player, 3, 7);
+        return position != null && spawnMob(world, new EntityBat(world), position, 0.8);
+    }
+
+    private static int nearbyMobs(WorldServer world, EntityPlayerMP player, Class<? extends EntityLiving> kind) {
+        int count = 0;
+        for (Object entity : world.getEntitiesWithinAABB(kind, player.boundingBox.expand(32, 16, 32))) {
+            if (((EntityLiving) entity).getEntityData().getBoolean(EVENT_MOB)) count++;
+        }
+        return count;
+    }
+
+    private static boolean spawnMob(WorldServer world, EntityLiving animal, ChunkCoordinates position, double lift) {
+        animal.getEntityData().setBoolean(EVENT_MOB, true);
+        animal.setPosition(position.posX + 0.5, position.posY + lift, position.posZ + 0.5);
+        return world.spawnEntityInWorld(animal);
+    }
+
+    private static void lightning(WorldServer world, EntityPlayerMP player) {
+        ChunkCoordinates position = nearbyGround(world, player, 18, 30);
+        if (position != null) world.addWeatherEffect(new EntityLightningBolt(
+                world, position.posX + 0.5, position.posY, position.posZ + 0.5));
+    }
+
+    private static ChunkCoordinates nearbyGround(WorldServer world, EntityPlayerMP player, int min, int max) {
+        int baseY = MathHelper.floor_double(player.posY);
+        for (int attempt = 0; attempt < 18; attempt++) {
+            double angle = world.rand.nextDouble() * 2 * Math.PI;
+            int distance = min + world.rand.nextInt(max - min + 1);
+            int x = MathHelper.floor_double(player.posX + Math.cos(angle) * distance);
+            int z = MathHelper.floor_double(player.posZ + Math.sin(angle) * distance);
+            for (int y = baseY + 4; y >= baseY - 5; y--) {
+                if (y < 1 || y + 1 >= world.getActualHeight() || !world.blockExists(x, y, z)) continue;
+                if (world.getBlock(x, y - 1, z).getMaterial().blocksMovement()
+                        && world.isAirBlock(x, y, z) && world.isAirBlock(x, y + 1, z)) {
+                    return new ChunkCoordinates(x, y, z);
+                }
+            }
+        }
+        return null;
+    }
+}

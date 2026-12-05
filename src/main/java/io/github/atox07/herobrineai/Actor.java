@@ -36,6 +36,7 @@ public final class Actor extends EntityCreature {
     public String nameColor = "white", chatColor = "white";
     public Mode mode = Mode.MANUAL;
     public boolean floating, frozen, invulnerable, gravity = true;
+    boolean ephemeral;
     private boolean running;
     public String target = "", look = "";
     private UUID uniqueTarget;
@@ -386,6 +387,10 @@ public final class Actor extends EntityCreature {
             getNavigator().tryMoveToXYZ(x, y, z, speed);
         }
         return false;
+    }
+
+    @Override public boolean writeToNBTOptional(NBTTagCompound tag) {
+        return !ephemeral && super.writeToNBTOptional(tag);
     }
 
     @Override public void writeEntityToNBT(NBTTagCompound tag) {

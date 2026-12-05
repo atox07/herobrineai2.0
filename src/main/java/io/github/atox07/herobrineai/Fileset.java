@@ -47,6 +47,11 @@ public final class Fileset {
         public int interval = 8;
         public double radius = 0.45;
         public double hoverHeight = 1.4;
+        public boolean hauntTorches = true;
+        public boolean hauntWolves = true;
+        public boolean hauntBats = true;
+        public boolean hauntLightning = false;
+        public int hauntTorchRadius = 5;
     }
 
     public static final class CharacterProfile {

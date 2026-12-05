@@ -10,13 +10,15 @@ import cpw.mods.fml.common.network.NetworkRegistry;
 import cpw.mods.fml.common.network.simpleimpl.SimpleNetworkWrapper;
 import cpw.mods.fml.common.registry.EntityRegistry;
 import cpw.mods.fml.relauncher.Side;
+import net.minecraftforge.common.MinecraftForge;
 
-@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.1.1",
+@Mod(modid = HerobrineAI.ID, name = "HerobrineAI Forge", version = "0.2.0",
      acceptedMinecraftVersions = "[1.7.10]", dependencies = "required-after:Forge@[10.13.4.1614,)")
 public final class HerobrineAI {
     public static final String ID = "herobrineai";
     public static final SimpleNetworkWrapper NETWORK = NetworkRegistry.INSTANCE.newSimpleChannel(ID);
     public static final Timelines TIMELINES = new Timelines();
+    static final WorldHaunting HAUNTING = new WorldHaunting();
 
     @SidedProxy(clientSide = "io.github.atox07.herobrineai.client.ClientProxy",
                 serverSide = "io.github.atox07.herobrineai.CommonProxy")
@@ -29,6 +31,8 @@ public final class HerobrineAI {
         NETWORK.registerMessage(Packets.SkinRequestHandler.class, Packets.SkinRequest.class, 0, Side.SERVER);
         NETWORK.registerMessage(Packets.ReplyHandler.class, Packets.Reply.class, 1, Side.CLIENT);
         FMLCommonHandler.instance().bus().register(TIMELINES);
+        FMLCommonHandler.instance().bus().register(HAUNTING);
+        MinecraftForge.EVENT_BUS.register(HAUNTING);
         proxy.init();
     }
 
@@ -41,5 +45,6 @@ public final class HerobrineAI {
     @Mod.EventHandler
     public void serverStopped(FMLServerStoppedEvent event) {
         TIMELINES.clear();
+        HAUNTING.clear();
     }
 }
